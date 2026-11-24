@@ -1,0 +1,92 @@
+export interface RadioStationConfig {
+  stationName: string;
+  frequencyOrTagline: string;
+  city: string;
+  rjPersona: string;
+  personaTone: string;
+  realTimeTopic: string;
+  currentWeather: string;
+  musicGenre: string;
+}
+
+export type SegmentType = 
+  | 'STATION_ID_WEATHER'
+  | 'MUSIC_TRANSITION'
+  | 'RJ_BANTER'
+  | 'COMMERCIAL_BREAK'
+  | 'SONG_OUTRO';
+
+export interface VoiceTrackCue {
+  text: string;
+  type: 'speech' | 'sfx' | 'bed' | 'direction';
+}
+
+export interface MusicTrack {
+  title: string;
+  artist: string;
+  genre?: string;
+  bpm?: number;
+  durationSeconds: number;
+  introRampSeconds?: number;
+  outroFadeSeconds?: number;
+  transitionType?: string;
+  audioUrl?: string;
+  previewUrl?: string;
+}
+
+export interface CommercialAd {
+  sponsor: string;
+  headline: string;
+  copy: string;
+  callToAction: string;
+  durationSeconds: number;
+  audioUrl?: string;
+}
+
+export interface RundownSegment {
+  id: string;
+  segmentIndex: number;
+  segmentType: SegmentType;
+  title: string;
+  subtitle: string;
+  durationSeconds: number;
+  startTimeFormatted: string;
+  endTimeFormatted: string;
+  icon: string;
+  badgeColor: string;
+  
+  // Voice Track content
+  spokenScript?: string;
+  scriptCues?: VoiceTrackCue[];
+  soundEffects?: string[];
+  audioBed?: string;
+  hostNotes?: string;
+  
+  // Music content
+  musicTracks?: MusicTrack[];
+  transitionDescription?: string;
+  
+  // Commercial content
+  commercialAds?: CommercialAd[];
+}
+
+export interface ShowBlockRundown {
+  id: string;
+  blockTitle: string;
+  generatedAt: string;
+  totalDurationSeconds: number;
+  targetDurationFormatted: string;
+  stationConfig: RadioStationConfig;
+  producerSummary: string;
+  segments: RundownSegment[];
+}
+
+export interface GenerateRequestPayload {
+  stationName: string;
+  city: string;
+  rjPersona: string;
+  realTimeTopic: string;
+  currentWeather: string;
+  musicGenre?: string;
+  frequencyOrTagline?: string;
+}

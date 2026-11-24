@@ -1,0 +1,6 @@
+{
+  "name": "AI Radio Jockey Generator",
+  "description": "Produce 15-minute modular radio broadcast rundowns with AI RJ voice track scripts, station IDs, music transitions, and studio teleprompter.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
