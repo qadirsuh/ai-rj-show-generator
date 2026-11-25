@@ -79,6 +79,17 @@ export interface ShowBlockRundown {
   stationConfig: RadioStationConfig;
   producerSummary: string;
   segments: RundownSegment[];
+  /** Steps the Program Director agent took to build this block (tool calls + results). */
+  agentTrace?: AgentTraceStep[];
+}
+
+export interface AgentTraceStep {
+  turn: number;
+  tool: string;
+  args: string;
+  resultSummary: string;
+  ok: boolean;
+  ms: number;
 }
 
 export interface GenerateRequestPayload {

@@ -1,8 +1,9 @@
 import express from "express";
 import path from "path";
 import { createServer as createViteServer } from "vite";
-import { GoogleGenAI, Type } from "@google/genai";
+import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
+import { runProgramDirector } from "./agent/programDirector";
 
 dotenv.config();
 
@@ -528,267 +529,40 @@ app.get("/api/tts/status", (req, res) => {
 
 // API Routes
 app.post("/api/generate-rundown", async (req, res) => {
+  const {
+    stationName = "FM 100 Pakistan",
+    city = "Karachi, Pakistan",
+    rjPersona = "RJ Fareeha - Subha Bakhair Chai & Masti",
+    realTimeTopic = "",
+    currentWeather = "",
+    musicGenre = "Pakistani Pop, Coke Studio & Classic Hits",
+    frequencyOrTagline = "Pakistan's #1 Hit Radio",
+    targetDurationSeconds = 300,
+  } = req.body || {};
+
+  const ai = getGeminiClient();
+  if (!ai) {
+    console.log("No GEMINI_API_KEY configured, returning fallback rundown.");
+    return res.json(generateFallbackRundown({ stationName, city, rjPersona, realTimeTopic, currentWeather, musicGenre, frequencyOrTagline }));
+  }
+
   try {
-    const {
-      stationName = "104.7 Pulse FM",
-      city = "Seattle",
-      rjPersona = "Hype & Energetic Morning Show Host",
-      realTimeTopic = "Downtown food festival weekend kickoff",
-      currentWeather = "70°F, Sunny with mild afternoon breeze",
-      musicGenre = "Top 40 Pop & Indie Electropop",
-      frequencyOrTagline = "The Pulse of the Metro"
-    } = req.body;
-
-    const ai = getGeminiClient();
-
-    if (!ai) {
-      // Return realistic fallback if no Gemini API key
-      console.log("No GEMINI_API_KEY configured, returning realistic broadcast fallback rundown.");
-      const fallback = generateFallbackRundown({
-        stationName,
-        city,
-        rjPersona,
-        realTimeTopic,
-        currentWeather,
-        musicGenre,
-        frequencyOrTagline
-      });
-      return res.json(fallback);
-    }
-
-    const systemPrompt = `You are an elite, award-winning radio program director and automated AI Radio Jockey script engine.
-You will generate a professional 15-minute radio broadcast block rundown in strict JSON format.
-
-The rundown MUST contain exactly these 5 modular segments in exact order:
-1. STATION_ID_WEATHER: Station ID + AI Weather/Traffic sweep. (Approx 60-90 seconds)
-2. MUSIC_TRANSITION: Music 1 transitioning to Music 2. (Approx 6-7 minutes total across 2 songs)
-3. RJ_BANTER: AI RJ Banter on Topic: "${realTimeTopic}" for city "${city}". (Approx 90-120 seconds)
-4. COMMERCIAL_BREAK: Commercial Ad Break with 2 distinct creative sponsor ads. (Approx 90 seconds total)
-5. SONG_OUTRO: AI Song Outro back-selling and teasing the next hour/block. (Approx 60-90 seconds)
-
-Total duration across all 5 segments must equal roughly 900 seconds (15 minutes).
-Each segment must include realistic broadcast timing (startTimeFormatted, endTimeFormatted in MM:SS starting at 00:00).
-Spoken scripts for voice tracks must match the RJ Persona ("${rjPersona}") and tone, containing broadcast production brackets like [SFX: Sound effect name], [Bed: Audio background bed], and punchy, natural radio banter.
-
-CRITICAL URDU PURITY & TRANSLITERATION RULE:
-- If the station, persona, language or city is Pakistani/Urdu (e.g. FM 100, FM 101, Karachi, Lahore, Islamabad, Urdu, etc.), formulate the spokenScript in pure, beautiful Urdu (Nastaliq script).
-- DO NOT use raw English Latin alphabet words or English digits inside the Urdu text.
-- Convert all English names and station IDs to natural Urdu phonetics. For example:
-  * "FM 100 Pakistan" -> "ایف ایم ون ہنڈریڈ پاکستان" (or "ایف ایم سو پاکستان")
-  * "FM 101 Mast FM" -> "ایف ایم ون او ون مست ایف ایم"
-  * "FM 91" -> "ایف ایم نائنٹی ون"
-  * "WhatsApp" -> "واٹس ایپ"
-  * "Live" -> "لائیو"
-  * "Traffic" -> "ٹریفک"
-  * "Social Media" -> "سوشل میڈیا"
-  * "Voice Note" -> "وائس نوٹ"
-  * "Commercial Break" -> "کمرشل بریک"
-- All numbers in weather/time must be written in Urdu words (e.g. "اکتیس ڈگری" instead of "31°C", "پندرہ منٹ" instead of "15 mins").
-- In addition to the pure Urdu text, provide a [Roman Urdu: "..."] phonetic line so it can be auditioned smoothly by both Urdu and bilingual radio hosts.`;
-
-    const userPrompt = `Generate the 15-minute radio show block for:
-- Station: ${stationName} (${frequencyOrTagline})
-- City: ${city}
-- RJ Persona: ${rjPersona}
-- Real-Time Topic: ${realTimeTopic}
-- Current Weather: ${currentWeather}
-- Music Format/Genre: ${musicGenre}
-
-Return ONLY valid JSON according to this structure.`;
-
-    // Perform AI call with a timeout race to prevent headers timeout errors
-    const aiPromise = ai.models.generateContent({
-      model: "gemini-3.7-flash",
-      contents: userPrompt,
-      config: {
-        systemInstruction: systemPrompt,
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            id: { type: Type.STRING },
-            blockTitle: { type: Type.STRING },
-            generatedAt: { type: Type.STRING },
-            totalDurationSeconds: { type: Type.NUMBER },
-            targetDurationFormatted: { type: Type.STRING },
-            stationConfig: {
-              type: Type.OBJECT,
-              properties: {
-                stationName: { type: Type.STRING },
-                frequencyOrTagline: { type: Type.STRING },
-                city: { type: Type.STRING },
-                rjPersona: { type: Type.STRING },
-                personaTone: { type: Type.STRING },
-                realTimeTopic: { type: Type.STRING },
-                currentWeather: { type: Type.STRING },
-                musicGenre: { type: Type.STRING }
-              },
-              required: ["stationName", "city", "rjPersona", "realTimeTopic", "currentWeather"]
-            },
-            producerSummary: { type: Type.STRING },
-            segments: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  id: { type: Type.STRING },
-                  segmentIndex: { type: Type.INTEGER },
-                  segmentType: {
-                    type: Type.STRING,
-                    description: "Must be one of: STATION_ID_WEATHER, MUSIC_TRANSITION, RJ_BANTER, COMMERCIAL_BREAK, SONG_OUTRO"
-                  },
-                  title: { type: Type.STRING },
-                  subtitle: { type: Type.STRING },
-                  durationSeconds: { type: Type.NUMBER },
-                  startTimeFormatted: { type: Type.STRING },
-                  endTimeFormatted: { type: Type.STRING },
-                  icon: { type: Type.STRING },
-                  badgeColor: { type: Type.STRING },
-                  spokenScript: { type: Type.STRING },
-                  soundEffects: {
-                    type: Type.ARRAY,
-                    items: { type: Type.STRING }
-                  },
-                  audioBed: { type: Type.STRING },
-                  hostNotes: { type: Type.STRING },
-                  musicTracks: {
-                    type: Type.ARRAY,
-                    items: {
-                      type: Type.OBJECT,
-                      properties: {
-                        title: { type: Type.STRING },
-                        artist: { type: Type.STRING },
-                        genre: { type: Type.STRING },
-                        bpm: { type: Type.NUMBER },
-                        durationSeconds: { type: Type.NUMBER },
-                        introRampSeconds: { type: Type.NUMBER },
-                        outroFadeSeconds: { type: Type.NUMBER },
-                        transitionType: { type: Type.STRING }
-                      },
-                      required: ["title", "artist", "durationSeconds"]
-                    }
-                  },
-                  transitionDescription: { type: Type.STRING },
-                  commercialAds: {
-                    type: Type.ARRAY,
-                    items: {
-                      type: Type.OBJECT,
-                      properties: {
-                        sponsor: { type: Type.STRING },
-                        headline: { type: Type.STRING },
-                        copy: { type: Type.STRING },
-                        callToAction: { type: Type.STRING },
-                        durationSeconds: { type: Type.NUMBER }
-                      },
-                      required: ["sponsor", "headline", "copy", "durationSeconds"]
-                    }
-                  }
-                },
-                required: ["id", "segmentIndex", "segmentType", "title", "durationSeconds", "startTimeFormatted", "endTimeFormatted"]
-              }
-            }
-          },
-          required: ["id", "blockTitle", "totalDurationSeconds", "stationConfig", "producerSummary", "segments"]
-        }
-      }
-    });
-
-    const timeoutPromise = new Promise((_, reject) => {
-      setTimeout(() => reject(new Error("Gemini generation timed out after 10 seconds")), 10000);
-    });
-
-    const response = (await Promise.race([aiPromise, timeoutPromise])) as any;
-
-    const text = response.text;
-    if (!text) {
-      throw new Error("Empty response received from Gemini");
-    }
-
-    const parsedData = JSON.parse(text);
-
-    // Enrich script cues helper and music track audio paths for frontend rendering
-    const LOCAL_SONG_AUDIO_MAP: Record<string, string> = {
-      "tajdar": "/audio/tajdar-e-haram.mp3",
-      "afreen": "/audio/afreen-afreen.mp3",
-      "pasoori": "/audio/pasoori.mp3",
-      "tu jhoom": "/audio/tu-jhoom.mp3",
-      "kana yaari": "/audio/kana-yaari.mp3",
-      "chhaap tilak": "/audio/chhaap-tilak.mp3",
-      "chaap tilak": "/audio/chhaap-tilak.mp3"
-    };
-
-    const LOCAL_AD_AUDIO_MAP: Record<string, string> = {
-      "foodpanda": "/ads/foodpanda.mp3",
-      "panda": "/ads/foodpanda.mp3",
-      "shan": "/ads/shan.mp3",
-      "easypaisa": "/ads/easypaisa.mp3",
-      "easy paisa": "/ads/easypaisa.mp3",
-      "tapal": "/ads/tapal.mp3",
-      "danedar": "/ads/tapal.mp3",
-      "zong": "/ads/zong.mp3",
-      "bykea": "/ads/bykea.mp3",
-      "meezan": "/ads/meezan.mp3"
-    };
-
-    if (parsedData.segments && Array.isArray(parsedData.segments)) {
-      parsedData.segments.forEach((seg: any) => {
-        if (seg.spokenScript && !seg.scriptCues) {
-          const raw = seg.spokenScript as string;
-          const cues: Array<{ text: string; type: string }> = [];
-          const lines = raw.split("\n").filter((l: string) => l.trim().length > 0);
-          lines.forEach((line: string) => {
-            if (line.startsWith("[SFX:") || line.startsWith("[Sound Effect:")) {
-              cues.push({ text: line, type: "sfx" });
-            } else if (line.startsWith("[Bed:") || line.startsWith("[Music Bed:")) {
-              cues.push({ text: line, type: "bed" });
-            } else if (line.startsWith("[Note:") || line.startsWith("[Host:")) {
-              cues.push({ text: line, type: "direction" });
-            } else {
-              cues.push({ text: line.replace(/^"|"$/g, ''), type: "speech" });
-            }
-          });
-          seg.scriptCues = cues;
-        }
-
-        if (seg.musicTracks && Array.isArray(seg.musicTracks)) {
-          seg.musicTracks.forEach((track: any) => {
-            const titleLower = (track.title || "").toLowerCase();
-            for (const [key, url] of Object.entries(LOCAL_SONG_AUDIO_MAP)) {
-              if (titleLower.includes(key)) {
-                track.audioUrl = url;
-                break;
-              }
-            }
-            if (!track.audioUrl) {
-              // Default to Tajdar-e-Haram or Afreen Afreen
-              track.audioUrl = "/audio/tajdar-e-haram.mp3";
-            }
-          });
-        }
-
-        if (seg.commercialAds && Array.isArray(seg.commercialAds)) {
-          seg.commercialAds.forEach((ad: any) => {
-            const adKey = `${ad.sponsor || ""} ${ad.headline || ""} ${ad.copy || ""}`.toLowerCase();
-            for (const [key, url] of Object.entries(LOCAL_AD_AUDIO_MAP)) {
-              if (adKey.includes(key)) {
-                ad.audioUrl = url;
-                break;
-              }
-            }
-            if (!ad.audioUrl) {
-              ad.audioUrl = "/ads/tapal.mp3";
-            }
-          });
-        }
-      });
-    }
-
-    return res.json(parsedData);
+    const isUrdu = isUrduContent(`${stationName} ${city} ${rjPersona} ${realTimeTopic} ${musicGenre}`);
+    const rundown = await runProgramDirector(
+      ai,
+      process.env.GEMINI_MODEL || "gemini-3.7-flash",
+      {
+        stationName, frequencyOrTagline, city, rjPersona, realTimeTopic, currentWeather, musicGenre,
+        isUrdu,
+        targetSeconds: Math.min(Math.max(Number(targetDurationSeconds) || 300, 200), 420),
+      },
+      { deadlineMs: Number(process.env.GEMINI_TIMEOUT_MS) || 180000 }
+    );
+    return res.json(rundown);
   } catch (error: any) {
-    console.error("Gemini Rundown generation error:", error);
+    console.error("Program Director agent error:", error);
     // Fallback to avoid failing the user request
-    const fallback = generateFallbackRundown(req.body || {});
-    return res.json(fallback);
+    return res.json(generateFallbackRundown(req.body || {}));
   }
 });
 
