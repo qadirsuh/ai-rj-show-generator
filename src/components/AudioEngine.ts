@@ -401,7 +401,7 @@ let ttsSettings: TtsSettings = (() => {
       return { provider: saved.provider, voice: findRjVoice(saved.voice) ? saved.voice : DEFAULT_RJ_VOICE_KEY };
     }
   } catch (e) {}
-  return { provider: "uplift", voice: DEFAULT_RJ_VOICE_KEY };
+  return { provider: "elevenlabs", voice: DEFAULT_RJ_VOICE_KEY };
 })();
 const ttsSettingsListeners = new Set<(s: TtsSettings) => void>();
 

@@ -47,6 +47,28 @@ export const RJ_VOICE_GROUPS: RjVoiceGroup[] = ["Male · Energetic", "Male · Sm
 
 export const DEFAULT_RJ_VOICE_KEY = "haseeb";
 
+export type RjGender = "male" | "female";
+
+export function rjVoiceGender(v: RjVoice): RjGender {
+  return v.group.startsWith("Female") ? "female" : "male";
+}
+
+/** The on-air host the script is written for: name + gender (Urdu verbs agree with gender). */
+export interface RjHost {
+  name: string;
+  gender: RjGender;
+}
+
+/** Uplift AI has a single Urdu voice ("late-night-rj"). */
+export const UPLIFT_HOST: RjHost = { name: "RJ Fareeha", gender: "female" };
+
 export function findRjVoice(key: string | undefined): RjVoice | undefined {
   return RJ_VOICES.find(v => v.key === key);
+}
+
+/** Host the scripts should be written for, given the selected TTS provider + voice. */
+export function hostForVoice(provider: "uplift" | "elevenlabs", voiceKey: string): RjHost {
+  if (provider === "uplift") return UPLIFT_HOST;
+  const v = findRjVoice(voiceKey) ?? findRjVoice(DEFAULT_RJ_VOICE_KEY)!;
+  return { name: v.name, gender: rjVoiceGender(v) };
 }

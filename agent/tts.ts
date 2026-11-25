@@ -69,7 +69,26 @@ async function upliftSynthesize(text: string, apiKey: string): Promise<Buffer> {
   return Buffer.from(await res.arrayBuffer());
 }
 
+// ElevenLabs Starter allows 3 concurrent requests; queue extra ones instead of failing.
+const ELEVEN_MAX_CONCURRENT = Number(process.env.ELEVENLABS_MAX_CONCURRENCY) || 3;
+let elevenActive = 0;
+const elevenWaiters: Array<() => void> = [];
+async function withElevenSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (elevenActive >= ELEVEN_MAX_CONCURRENT) await new Promise<void>(r => elevenWaiters.push(r));
+  elevenActive++;
+  try {
+    return await fn();
+  } finally {
+    elevenActive--;
+    elevenWaiters.shift()?.();
+  }
+}
+
 async function elevenLabsSynthesize(text: string, voiceKey: string): Promise<Buffer> {
+  return withElevenSlot(() => elevenLabsRequest(text, voiceKey));
+}
+
+async function elevenLabsRequest(text: string, voiceKey: string, attempt = 1): Promise<Buffer> {
   const apiKey = process.env.ELEVENLABS_API_KEY;
   if (!apiKey) throw new TtsError("ElevenLabs is not configured: set ELEVENLABS_API_KEY in .env", 401);
   const voiceId = findRjVoice(voiceKey)?.voiceId;
@@ -93,6 +112,11 @@ async function elevenLabsSynthesize(text: string, voiceKey: string): Promise<Buf
       msg = j.detail?.message || j.detail || j.message || raw;
       if (typeof msg !== "string") msg = JSON.stringify(msg);
     } catch {}
+    // Concurrency limit hit by another client of the same account: back off once and retry.
+    if (res.status === 429 && attempt === 1) {
+      await new Promise(r => setTimeout(r, 1500));
+      return elevenLabsRequest(text, voiceKey, 2);
+    }
     throw new TtsError(`ElevenLabs Error (${res.status}): ${msg}`, res.status);
   }
   return Buffer.from(await res.arrayBuffer());

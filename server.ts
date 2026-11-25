@@ -5,7 +5,7 @@ import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
 import { runProgramDirector } from "./agent/programDirector";
 import { synthesize, ttsProviderStatus, TtsError } from "./agent/tts";
-import { findRjVoice, DEFAULT_RJ_VOICE_KEY } from "./src/data/rjVoices";
+import { findRjVoice, DEFAULT_RJ_VOICE_KEY, UPLIFT_HOST } from "./src/data/rjVoices";
 import type { AgentStreamEvent } from "./src/types";
 
 dotenv.config();
@@ -583,7 +583,13 @@ function directorInputFrom(body: any) {
     frequencyOrTagline = "Pakistan's #1 Hit Radio",
     targetDurationSeconds = 300,
   } = body || {};
+  const rjHost = body?.rjHost;
+  const host =
+    rjHost && typeof rjHost.name === "string" && rjHost.name.trim() && (rjHost.gender === "male" || rjHost.gender === "female")
+      ? { name: rjHost.name.trim().slice(0, 40), gender: rjHost.gender as "male" | "female" }
+      : UPLIFT_HOST;
   return {
+    host,
     stationName, frequencyOrTagline, city, rjPersona, realTimeTopic, currentWeather, musicGenre,
     isUrdu: isUrduContent(`${stationName} ${city} ${rjPersona} ${realTimeTopic} ${musicGenre}`),
     targetSeconds: Math.min(Math.max(Number(targetDurationSeconds) || 300, 200), 420),

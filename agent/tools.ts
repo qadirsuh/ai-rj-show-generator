@@ -251,7 +251,11 @@ export function segmentDuration(seg: DraftSegment, isUrdu: boolean): number {
   return estimateSpeechSeconds(seg.spokenScript ?? "", isUrdu);
 }
 
-export function validateRundown(draft: DraftRundown, opts: { isUrdu: boolean; targetSeconds: number }) {
+// First-person gendered verb endings: "سناؤں گی / رہی ہوں" are feminine, "سناؤں گا / رہا ہوں" masculine.
+const FEMININE_FIRST_PERSON = /\S*[وؤ]ں گی|\S+ (?:رہی|گئی|آئی|تھی|سکتی|چکی) ہوں/g;
+const MASCULINE_FIRST_PERSON = /\S*[وؤ]ں گا|\S+ (?:رہا|گیا|آیا|تھا|سکتا|چکا) ہوں/g;
+
+export function validateRundown(draft: DraftRundown, opts: { isUrdu: boolean; targetSeconds: number; hostGender?: "male" | "female" }) {
   const errors: string[] = [];
   const segs = draft.segments ?? [];
   const daypart = currentDaypart();
@@ -273,6 +277,14 @@ export function validateRundown(draft: DraftRundown, opts: { isUrdu: boolean; ta
       const secs = estimateSpeechSeconds(seg.spokenScript, opts.isUrdu);
       if (secs < limits[0] || secs > limits[1]) {
         errors.push(`${label}: spoken part is ~${secs}s; it must be ${limits[0]}-${limits[1]}s. ${secs < limits[0] ? "Lengthen" : "Shorten"} the script.`);
+      }
+      if (opts.isUrdu && opts.hostGender) {
+        const wrong = speechLines(seg.spokenScript)
+          .join(" ")
+          .match(opts.hostGender === "male" ? FEMININE_FIRST_PERSON : MASCULINE_FIRST_PERSON);
+        if (wrong?.length) {
+          errors.push(`${label}: the host is ${opts.hostGender}, but the script uses ${opts.hostGender === "male" ? "feminine" : "masculine"} first-person forms: ${[...new Set(wrong)].join("، ")}. Use ${opts.hostGender} forms instead.`);
+        }
       }
       if (opts.isUrdu) {
         const latin = speechLines(seg.spokenScript)
@@ -414,7 +426,7 @@ export const toolDeclarations: FunctionDeclaration[] = [
 export async function runTool(
   name: string,
   args: any,
-  ctx: { ai: GoogleGenAI; model: string; isUrdu: boolean; targetSeconds: number }
+  ctx: { ai: GoogleGenAI; model: string; isUrdu: boolean; targetSeconds: number; hostGender?: "male" | "female" }
 ): Promise<any> {
   switch (name) {
     case "get_weather":
@@ -426,7 +438,7 @@ export async function runTool(
     case "get_sponsor_bookings":
       return getSponsorBookings();
     case "submit_rundown":
-      return validateRundown(args, { isUrdu: ctx.isUrdu, targetSeconds: ctx.targetSeconds });
+      return validateRundown(args, { isUrdu: ctx.isUrdu, targetSeconds: ctx.targetSeconds, hostGender: ctx.hostGender });
     default:
       return { error: `Unknown tool ${name}` };
   }

@@ -12,9 +12,11 @@ import {
   prefetchUpliftTTS,
   isUpliftTTSCached,
   subscribeToUpliftErrors,
-  subscribeToTtsSettings
+  subscribeToTtsSettings,
+  getTtsSettings
 } from "./components/AudioEngine";
-import { Layers, Info, AlertCircle, Sparkles, X } from "lucide-react";
+import { hostForVoice } from "./data/rjVoices";
+import { Layers, Info, AlertCircle, Sparkles, X, RefreshCw } from "lucide-react";
 
 export function App() {
   const [rundown, setRundown] = useState<ShowBlockRundown | null>(null);
@@ -28,6 +30,11 @@ export function App() {
   const [agentThinkingTurn, setAgentThinkingTurn] = useState<number | null>(null);
   const [agentStartedAt, setAgentStartedAt] = useState<number | null>(null);
   const [agentFallbackReason, setAgentFallbackReason] = useState<string | null>(null);
+  const [ttsSettings, setTtsSettingsState] = useState(getTtsSettings());
+  const lastPayloadRef = useRef<GenerateRequestPayload | null>(null);
+  useEffect(() => subscribeToTtsSettings(setTtsSettingsState), []);
+  // The RJ whose voice is selected right now — scripts are written for this host.
+  const selectedHost = hostForVoice(ttsSettings.provider, ttsSettings.voice);
 
   // Initialize with authentic Pakistani Urdu FM 100 station configuration on first load.
   // Guarded so React StrictMode's double effect run in dev doesn't start two agent runs.
@@ -55,7 +62,11 @@ export function App() {
     return () => unsubscribe();
   }, []);
 
-  const handleGenerate = async (payload: GenerateRequestPayload) => {
+  const handleGenerate = async (requested: GenerateRequestPayload) => {
+    // Write the script for the RJ whose voice is selected (name + gendered Urdu grammar)
+    const current = getTtsSettings();
+    const payload: GenerateRequestPayload = { ...requested, rjHost: hostForVoice(current.provider, current.voice) };
+    lastPayloadRef.current = requested;
     setIsLoading(true);
     setError(null);
     setIsNextUpliftConverted(false);
@@ -577,6 +588,24 @@ export function App() {
                 ))}
               </div>
             </div>
+
+            {/* Voice/script mismatch: the selected RJ voice differs from the host the script was written for */}
+            {rundown.host && !isLoading && (rundown.host.name !== selectedHost.name || rundown.host.gender !== selectedHost.gender) && (
+              <div role="status" className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border border-amber-700/60 bg-amber-950/40 text-xs text-amber-100">
+                <span>
+                  This script was written for <strong>{rundown.host.name}</strong> ({rundown.host.gender}), but the selected voice is{" "}
+                  <strong>{selectedHost.name}</strong> ({selectedHost.gender}). Regenerate so the name and Urdu grammar match the voice.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => lastPayloadRef.current && handleGenerate(lastPayloadRef.current)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-bold transition"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Regenerate for {selectedHost.name}
+                </button>
+              </div>
+            )}
 
             {/* Section 3: Visual Timeline Master Continuous Player (PREVIEW PLAYER ONLY - NO AUTO SCROLLING) */}
             <VisualTimeline

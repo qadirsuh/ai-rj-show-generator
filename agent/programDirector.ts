@@ -14,6 +14,7 @@ import {
   PREDEFINED_AD_LIBRARY,
 } from "./tools";
 import type { RadioStationConfig, RundownSegment, ShowBlockRundown, AgentTraceStep } from "../src/types";
+import type { RjHost } from "../src/data/rjVoices";
 
 export interface DirectorInput {
   stationName: string;
@@ -25,6 +26,8 @@ export interface DirectorInput {
   musicGenre?: string;
   isUrdu: boolean;
   targetSeconds: number;
+  /** Who voices the show — scripts use this name and gendered grammar. */
+  host: RjHost;
 }
 
 const MAX_TURNS = 12;
@@ -37,9 +40,16 @@ const URDU_EXAMPLE = `[Bed: ہلکا سا ستار اور ٹبلا بیڈ]
 [Roman Urdu: "Kya kamaal ka gaana tha yaar! Abhi aap ne suna Abida Parveen ko, aur sach poochein to un ki awaaz sun kar shaam ki saari thakan aik dum ghaib ho jaati hai. Acha Multan walo, aik mazay ki baat sunein. Ghanta Ghar wali food street par kal raat se nayi lights lag gayi hain, aur suna hai sohan halwe ki dukaanon ke bahar lambi lambi lainein lagi hui hain. Matlab sardi aa gayi hai, aur Multan poori tarah tayyar hai! To aap batayein, aaj shaam aap kahan hain aur kya kha rahe hain? Mujhe WhatsApp par aik chhota sa voice note bhejein, break ke baad aap ke messages sunaun gi. Bas aik chhota sa break, kahin mat jaiye ga!"]`;
 
 /** How the RJ should talk — shared by the agent and by offline prompt experiments. */
-export function voiceStyleGuide(input: Pick<DirectorInput, "rjPersona" | "isUrdu">): string {
+function genderGrammarNote(host: RjHost): string {
+  return host.gender === "male"
+    ? `${host.name} is MALE: use masculine first-person forms everywhere — "میں سناؤں گا"، "بتا رہا ہوں"، "میں آیا"، "ابھی واپس آتا ہوں" — never "گی"/"رہی ہوں".`
+    : `${host.name} is FEMALE: use feminine first-person forms everywhere — "میں سناؤں گی"، "بتا رہی ہوں"، "میں آئی"، "ابھی واپس آتی ہوں" — never "گا"/"رہا ہوں".`;
+}
+
+export function voiceStyleGuide(input: Pick<DirectorInput, "rjPersona" | "isUrdu" | "host">): string {
   return `HOW TO WRITE THE VOICE SEGMENTS
-You are writing for "${input.rjPersona}". Sound like a real, likeable Pakistani FM host talking to one friend, not a news anchor reading headlines.
+The on-air host is ${input.host.name}, a ${input.host.gender} RJ. Introduce yourself only as ${input.host.name}. The producer's persona text "${input.rjPersona}" describes the show's vibe; if it names a different RJ, ignore that name.
+${input.isUrdu ? genderGrammarNote(input.host) + "\n" : ""}Sound like a real, likeable Pakistani FM host talking to one friend, not a news anchor reading headlines.
 
 Each voice segment is ONE connected piece of talk with a beginning, middle and handoff. Every sentence should lead naturally into the next.
 - STATION_ID_WEATHER: greet the city, say the station name, set the time-of-day mood, describe the weather as something listeners feel (chilly evening, sticky humidity), not as a readout of numbers. Hand off by naming the first song and its artist.
@@ -62,7 +72,7 @@ ${
 - No Latin letters or Latin digits in the Urdu paragraphs. Write numbers as Urdu words (اکتیس ڈگری) and station names phonetically (ایف ایم ون ہنڈریڈ).
 - End every voice segment with ONE [Roman Urdu: "..."] line that transliterates the whole segment, for bilingual hosts.
 
-Example of the tone and format (style only — do not copy its content):
+Example of the tone and format (style only — do not copy its content; its host is female, so adapt the grammar to ${input.host.name}):
 ${URDU_EXAMPLE}`
     : `- LANGUAGE: English.`
 }`;
@@ -91,7 +101,8 @@ function userPrompt(input: DirectorInput): string {
   return `Produce the next show block.
 - Station: ${input.stationName} (${input.frequencyOrTagline})
 - City: ${input.city}
-- RJ persona: ${input.rjPersona}
+- Host: ${input.host.name} (${input.host.gender})
+- Show persona / vibe: ${input.rjPersona}
 - Music format: ${input.musicGenre || "station default"}
 - Daypart (Pakistan time): ${currentDaypart()}
 ${input.realTimeTopic ? `- Producer's topic hint for the banter angle (not news): ${input.realTimeTopic}` : ""}
@@ -215,7 +226,7 @@ function hydrate(draft: DraftRundown, input: DirectorInput, liveWeather: string 
     stationName: input.stationName,
     frequencyOrTagline: input.frequencyOrTagline,
     city: input.city,
-    rjPersona: input.rjPersona,
+    rjPersona: `${input.host.name} — ${input.rjPersona}`,
     personaTone: draft.personaTone,
     realTimeTopic: newsTopic || input.realTimeTopic || "",
     currentWeather: liveWeather || input.currentWeather || "",
@@ -273,7 +284,7 @@ export async function runProgramDirector(
     // Keep the model turn verbatim (preserves thought signatures required by Gemini 3).
     history.push(modelContent);
 
-    const ctx = { ai, model, isUrdu: input.isUrdu, targetSeconds: input.targetSeconds };
+    const ctx = { ai, model, isUrdu: input.isUrdu, targetSeconds: input.targetSeconds, hostGender: input.host.gender };
     const results = await Promise.all(
       calls.map(async call => {
         const t0 = Date.now();
@@ -311,7 +322,7 @@ export async function runProgramDirector(
     if (accepted) {
       commitRundown(accepted);
       const rundown = hydrate(accepted, input, liveWeather, newsTopic);
-      return { ...rundown, agentTrace: trace };
+      return { ...rundown, host: input.host, agentTrace: trace };
     }
 
     history.push({

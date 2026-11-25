@@ -79,6 +79,8 @@ export interface ShowBlockRundown {
   stationConfig: RadioStationConfig;
   producerSummary: string;
   segments: RundownSegment[];
+  /** RJ the scripts were written for (name + gender); the voice should match. */
+  host?: { name: string; gender: "male" | "female" };
   /** Steps the Program Director agent took to build this block (tool calls + results). */
   agentTrace?: AgentTraceStep[];
 }
@@ -103,6 +105,7 @@ export type AgentStreamEvent =
   | { type: "done"; rundown: ShowBlockRundown; fallback?: boolean; error?: string };
 
 export interface GenerateRequestPayload {
+  rjHost?: { name: string; gender: "male" | "female" };
   stationName: string;
   city: string;
   rjPersona: string;
