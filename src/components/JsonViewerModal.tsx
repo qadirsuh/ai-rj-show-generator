@@ -47,7 +47,7 @@ export const JsonViewerModal: React.FC<JsonViewerModalProps> = ({
             <div>
               <h3 className="text-base font-bold text-white">Backend Generated JSON Rundown</h3>
               <p className="text-xs font-mono text-slate-400">
-                15-Minute Modular Format • 5 Segments Payload
+                5-Segment Show Block Payload
               </p>
             </div>
           </div>

@@ -1,0 +1,129 @@
+// Text-to-speech for RJ voice tracks: Uplift AI (Urdu) or ElevenLabs, with an
+// optional Gemini pass that adds Urdu aerab (zabar/zer/pesh) so ambiguous words
+// such as ہٹ are read as "hit" (ہِٹ), not "hat".
+
+import { GoogleGenAI } from "@google/genai";
+import { findRjVoice, DEFAULT_RJ_VOICE_KEY, RJ_VOICES } from "../src/data/rjVoices";
+
+export type TtsProvider = "uplift" | "elevenlabs";
+
+export class TtsError extends Error {
+  constructor(message: string, public status = 500) {
+    super(message);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Aerab (diacritics) for Urdu
+// ---------------------------------------------------------------------------
+
+const aerabCache = new Map<string, string>();
+const URDU_CHARS = /[؀-ۿ]/;
+
+export async function addUrduAerab(ai: GoogleGenAI | null, text: string): Promise<string> {
+  if (!ai || !URDU_CHARS.test(text)) return text;
+  const cached = aerabCache.get(text);
+  if (cached) return cached;
+  try {
+    const res = await ai.models.generateContent({
+      model: process.env.AERAB_MODEL || "gemini-3.8-flash",
+      contents:
+        `Add Urdu diacritics (zabar َ, zer ِ, pesh ُ, jazm ْ, shadd ّ) to this Urdu text ONLY on words a text-to-speech ` +
+        `engine could mispronounce: English loanwords written in Urdu script (e.g. ہٹ → ہِٹ, not ہَٹ), names, and ambiguous ` +
+        `short words. Leave common unambiguous words bare. Do not change, add or remove any letters, words or punctuation. ` +
+        `Return only the text.\n\n${text}`,
+    });
+    const out = res.text?.trim();
+    // Guard against the model rewriting the text: stripped of diacritics it must match the input.
+    const strip = (s: string) => s.replace(/[ً-ْٰ]/g, "").replace(/\s+/g, " ").trim();
+    if (out && strip(out) === strip(text)) {
+      aerabCache.set(text, out);
+      return out;
+    }
+    console.warn("[tts] aerab pass changed the text; using original");
+  } catch (err: any) {
+    console.warn("[tts] aerab pass failed, using original text:", err?.message || err);
+  }
+  return text;
+}
+
+// ---------------------------------------------------------------------------
+// Providers
+// ---------------------------------------------------------------------------
+
+async function upliftSynthesize(text: string, apiKey: string): Promise<Buffer> {
+  const res = await fetch("https://api.upliftai.org/v1/synthesis/text-to-speech", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ voiceId: "late-night-rj", text, outputFormat: "MP3_22050_128" }),
+  });
+  if (!res.ok) {
+    const raw = await res.text();
+    let msg = raw;
+    try {
+      const j = JSON.parse(raw);
+      msg = j.message || j.error || raw;
+    } catch {}
+    throw new TtsError(`Uplift AI Error (${res.status}): ${msg}`, res.status);
+  }
+  return Buffer.from(await res.arrayBuffer());
+}
+
+async function elevenLabsSynthesize(text: string, voiceKey: string): Promise<Buffer> {
+  const apiKey = process.env.ELEVENLABS_API_KEY;
+  if (!apiKey) throw new TtsError("ElevenLabs is not configured: set ELEVENLABS_API_KEY in .env", 401);
+  const voiceId = findRjVoice(voiceKey)?.voiceId;
+  if (!voiceId) throw new TtsError(`Unknown RJ voice "${voiceKey}"`, 400);
+  const res = await fetch(
+    `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`,
+    {
+      method: "POST",
+      headers: { "xi-api-key": apiKey, "Content-Type": "application/json", Accept: "audio/mpeg" },
+      body: JSON.stringify({
+        text,
+        model_id: process.env.ELEVENLABS_MODEL || "eleven_v3",
+      }),
+    }
+  );
+  if (!res.ok) {
+    const raw = await res.text();
+    let msg = raw;
+    try {
+      const j = JSON.parse(raw);
+      msg = j.detail?.message || j.detail || j.message || raw;
+      if (typeof msg !== "string") msg = JSON.stringify(msg);
+    } catch {}
+    throw new TtsError(`ElevenLabs Error (${res.status}): ${msg}`, res.status);
+  }
+  return Buffer.from(await res.arrayBuffer());
+}
+
+// ---------------------------------------------------------------------------
+// Entry point
+// ---------------------------------------------------------------------------
+
+export async function synthesize(opts: {
+  ai: GoogleGenAI | null;
+  text: string;
+  provider: TtsProvider;
+  voice?: string;
+  upliftKey: string;
+  aerab?: boolean;
+}): Promise<{ audio: Buffer; spokenText: string }> {
+  const spokenText = opts.aerab === false ? opts.text : await addUrduAerab(opts.ai, opts.text);
+  const audio =
+    opts.provider === "elevenlabs"
+      ? await elevenLabsSynthesize(spokenText, opts.voice || DEFAULT_RJ_VOICE_KEY)
+      : await upliftSynthesize(spokenText, opts.upliftKey);
+  return { audio, spokenText };
+}
+
+export function ttsProviderStatus(upliftKey: string) {
+  return {
+    uplift: { configured: Boolean(upliftKey) },
+    elevenlabs: {
+      configured: Boolean(process.env.ELEVENLABS_API_KEY),
+      voiceCount: RJ_VOICES.length,
+    },
+  };
+}

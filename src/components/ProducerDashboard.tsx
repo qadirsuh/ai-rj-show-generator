@@ -132,7 +132,7 @@ export const ProducerDashboard: React.FC<ProducerDashboardProps> = ({
             <Sliders className="w-4 h-4 text-blue-400" />
             <h2 className="text-sm font-bold uppercase tracking-wider text-white">Broadcast Parameters</h2>
           </div>
-          <span className="text-[10px] font-mono text-slate-500">15-Min Engine</span>
+          <span className="text-[10px] font-mono text-slate-500">Agent-powered</span>
         </div>
 
         {/* Quick Station Presets */}
@@ -271,7 +271,7 @@ export const ProducerDashboard: React.FC<ProducerDashboardProps> = ({
           {isLoading ? (
             <>
               <RefreshCw className="w-4 h-4 animate-spin text-white" />
-              <span>Synthesizing 15:00 Rundown...</span>
+              <span>Agent is building your show...</span>
             </>
           ) : (
             <>

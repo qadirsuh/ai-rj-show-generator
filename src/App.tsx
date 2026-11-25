@@ -11,7 +11,8 @@ import {
   stopAllAudioPlayback,
   prefetchUpliftTTS,
   isUpliftTTSCached,
-  subscribeToUpliftErrors 
+  subscribeToUpliftErrors,
+  subscribeToTtsSettings
 } from "./components/AudioEngine";
 import { Layers, Info, AlertCircle, Sparkles, X } from "lucide-react";
 
@@ -395,6 +396,19 @@ export function App() {
   };
 
   // Pre-fetch next block TTS on user action or music start
+  // Switching RJ voice/provider: re-buffer the banter segment in the new voice
+  useEffect(() => {
+    return subscribeToTtsSettings(() => {
+      setIsNextUpliftConverted(false);
+      const banter = rundown?.segments.find(s => s.segmentType === "RJ_BANTER");
+      if (banter?.spokenScript) {
+        prefetchUpliftTTS(banter.spokenScript).then(audio => {
+          if (audio) setIsNextUpliftConverted(true);
+        });
+      }
+    });
+  }, [rundown]);
+
   const handlePrefetchNextBlock = (nextSegmentId: string) => {
     if (!rundown) return;
     const target = rundown.segments.find(s => s.id === nextSegmentId || s.segmentType === "RJ_BANTER");
@@ -478,7 +492,7 @@ export function App() {
                     ERROR
                   </span>
                   <span className="font-bold text-red-300 text-xs tracking-wider uppercase">
-                    Uplift AI Text-to-Speech
+                    Text-to-Speech
                   </span>
                 </div>
                 <div className="text-red-100 text-sm font-semibold leading-relaxed select-text font-mono">
@@ -530,13 +544,13 @@ export function App() {
               </div>
             </div>
 
-            {/* Section 2: Modular Show Segments (15:00 Block) */}
+            {/* Section 2: Show Segments */}
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Layers className="w-4 h-4 text-cyan-400" />
                   <h3 className="text-sm font-bold text-white uppercase tracking-wider">
-                    Modular Show Segments (15:00 Block)
+                    Show Segments
                   </h3>
                 </div>
                 <div className="text-xs font-mono text-slate-400">
@@ -584,7 +598,7 @@ export function App() {
 
       {/* Studio Footer */}
       <footer className="border-t border-slate-900 bg-slate-950 px-4 py-6 text-center text-xs font-mono text-slate-400">
-        <p>AI Radio Jockey Broadcast Engine • Exact 15-Minute Modular Clock Rundown Generator</p>
+        <p>Awaaz Agent • AI program director for Pakistani FM radio • Built with Gemini</p>
       </footer>
     </div>
   );

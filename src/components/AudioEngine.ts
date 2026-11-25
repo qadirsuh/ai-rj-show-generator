@@ -1,3 +1,5 @@
+import { findRjVoice, DEFAULT_RJ_VOICE_KEY } from "../data/rjVoices";
+
 /**
  * Web Audio API synthesizer for studio broadcast SFX, radio sweepers, stingers, and audio beds.
  * Provides authentic radio sound effects and Urdu FM station jingles synthesized dynamically.
@@ -383,6 +385,55 @@ export function isUrduScript(text: string): boolean {
 const ttsAudioCache = new Map<string, string>();
 const ttsFetchPromises = new Map<string, Promise<string | null>>();
 
+// ---------------------------------------------------------------------------
+// Voice provider settings (Uplift AI or ElevenLabs + RJ voice)
+// ---------------------------------------------------------------------------
+export type TtsProvider = "uplift" | "elevenlabs";
+/** Key of a voice in RJ_VOICES (src/data/rjVoices.ts). */
+export type TtsVoice = string;
+export interface TtsSettings { provider: TtsProvider; voice: TtsVoice }
+
+const TTS_SETTINGS_KEY = "rj-tts-settings";
+let ttsSettings: TtsSettings = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(TTS_SETTINGS_KEY) || "null");
+    if (saved && (saved.provider === "uplift" || saved.provider === "elevenlabs")) {
+      return { provider: saved.provider, voice: findRjVoice(saved.voice) ? saved.voice : DEFAULT_RJ_VOICE_KEY };
+    }
+  } catch (e) {}
+  return { provider: "uplift", voice: DEFAULT_RJ_VOICE_KEY };
+})();
+const ttsSettingsListeners = new Set<(s: TtsSettings) => void>();
+
+export function getTtsSettings(): TtsSettings {
+  return ttsSettings;
+}
+
+export function setTtsSettings(update: Partial<TtsSettings>) {
+  ttsSettings = { ...ttsSettings, ...update };
+  try { localStorage.setItem(TTS_SETTINGS_KEY, JSON.stringify(ttsSettings)); } catch (e) {}
+  ttsSettingsListeners.forEach(l => l(ttsSettings));
+}
+
+export function subscribeToTtsSettings(listener: (s: TtsSettings) => void): () => void {
+  ttsSettingsListeners.add(listener);
+  return () => { ttsSettingsListeners.delete(listener); };
+}
+
+/** Cache audio per provider + voice so switching voices never replays the old one. */
+function ttsCacheKey(cleanedText: string, settings: TtsSettings = ttsSettings): string {
+  const { provider, voice } = settings;
+  return `${provider}:${provider === "elevenlabs" ? voice : "late-night-rj"}:${cleanedText}`;
+}
+
+function ttsRequest(cleanedText: string, settings: TtsSettings): Promise<Response> {
+  return fetch("/api/tts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: cleanedText, provider: settings.provider, voice: settings.voice })
+  });
+}
+
 export interface UpliftErrorInfo {
   message: string;
   status?: number;
@@ -429,32 +480,26 @@ let activeMusicGain: GainNode | null = null;
  */
 export async function prefetchUpliftTTS(script: string, preferRomanUrdu = false): Promise<string | null> {
   const cleanedText = cleanScriptForAudio(script, preferRomanUrdu);
+  const ttsSnapshot = getTtsSettings();
+  const cacheKey = ttsCacheKey(cleanedText, ttsSnapshot);
   if (!cleanedText) return null;
 
-  if (ttsAudioCache.has(cleanedText)) {
-    return ttsAudioCache.get(cleanedText)!;
+  if (ttsAudioCache.has(cacheKey)) {
+    return ttsAudioCache.get(cacheKey)!;
   }
 
-  if (ttsFetchPromises.has(cleanedText)) {
-    return ttsFetchPromises.get(cleanedText)!;
+  if (ttsFetchPromises.has(cacheKey)) {
+    return ttsFetchPromises.get(cacheKey)!;
   }
 
   const fetchPromise = (async () => {
     try {
-      const response = await fetch("/api/tts/uplift", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text: cleanedText,
-          voiceId: "late-night-rj",
-          outputFormat: "MP3_22050_128"
-        })
-      });
+      const response = await ttsRequest(cleanedText, ttsSnapshot);
 
       if (response.ok) {
         const data = await response.json();
         if (data.success && data.audioData) {
-          ttsAudioCache.set(cleanedText, data.audioData);
+          ttsAudioCache.set(cacheKey, data.audioData);
           return data.audioData as string;
         } else {
           const errMsg = data.message || data.error || "Uplift AI prefetch failed";
@@ -472,18 +517,18 @@ export async function prefetchUpliftTTS(script: string, preferRomanUrdu = false)
       console.warn("Background Uplift AI prefetch exception:", err);
       emitUpliftError({ message: `Uplift AI connection error: ${err.message || err}` });
     } finally {
-      ttsFetchPromises.delete(cleanedText);
+      ttsFetchPromises.delete(cacheKey);
     }
     return null;
   })();
 
-  ttsFetchPromises.set(cleanedText, fetchPromise);
+  ttsFetchPromises.set(cacheKey, fetchPromise);
   return fetchPromise;
 }
 
 export function isUpliftTTSCached(script: string, preferRomanUrdu = false): boolean {
   const cleanedText = cleanScriptForAudio(script, preferRomanUrdu);
-  return ttsAudioCache.has(cleanedText);
+  return ttsAudioCache.has(ttsCacheKey(cleanedText));
 }
 
 /**
@@ -1048,6 +1093,8 @@ export async function playUrduOrStandardVoiceTrack(
 
   const isUrdu = isUrduScript(script) || (personaTone || "").toLowerCase().includes("urdu");
   const cleanedText = cleanScriptForAudio(script, options?.preferRomanUrdu);
+  const ttsSnapshot = getTtsSettings();
+  const cacheKey = ttsCacheKey(cleanedText, ttsSnapshot);
 
   if (!cleanedText) {
     if (options?.onEnd) options.onEnd();
@@ -1055,10 +1102,10 @@ export async function playUrduOrStandardVoiceTrack(
   }
 
   // Check if we have pre-cached Uplift audio
-  if (ttsAudioCache.has(cleanedText)) {
+  if (ttsAudioCache.has(cacheKey)) {
     if (sessionId !== currentPlaybackSessionId) return;
 
-    const cachedAudioData = ttsAudioCache.get(cleanedText)!;
+    const cachedAudioData = ttsAudioCache.get(cacheKey)!;
     if (options?.onSourceChange) options.onSourceChange("uplift-ai");
     if (options?.onStart) options.onStart();
 
@@ -1120,15 +1167,7 @@ export async function playUrduOrStandardVoiceTrack(
   // Attempt Uplift AI TTS if it is an Urdu script
   if (isUrdu) {
     try {
-      const response = await fetch("/api/tts/uplift", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text: cleanedText,
-          voiceId: "late-night-rj",
-          outputFormat: "MP3_22050_128"
-        })
-      });
+      const response = await ttsRequest(cleanedText, ttsSnapshot);
 
       // If user clicked another block or seek point while fetch was in flight, ABORT immediately!
       if (sessionId !== currentPlaybackSessionId) {
@@ -1138,7 +1177,7 @@ export async function playUrduOrStandardVoiceTrack(
       if (response.ok) {
         const data = await response.json();
         if (data.success && data.audioData) {
-          ttsAudioCache.set(cleanedText, data.audioData);
+          ttsAudioCache.set(cacheKey, data.audioData);
 
           if (sessionId !== currentPlaybackSessionId) {
             return;

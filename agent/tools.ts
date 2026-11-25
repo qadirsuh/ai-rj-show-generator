@@ -29,6 +29,23 @@ const sponsorBookings: SponsorBooking[] = [
   { adId: "ad-bykea", spotsBookedToday: 5, spotsAiredToday: 0, priority: "normal", dayparts: ["morning", "evening", "night"] },
 ];
 
+// Correct Urdu spellings so the model never has to guess how to write names in Nastaliq.
+const URDU_NAMES: Record<string, { title?: string; artist?: string; sponsor?: string }> = {
+  "song-tajdar-e-haram": { title: "تاجدارِ حرم", artist: "عاطف اسلم" },
+  "song-afreen": { title: "آفریں آفریں", artist: "راحت فتح علی خان اور مومنہ مستحسن" },
+  "song-pasoori": { title: "پسوڑی", artist: "علی سیٹھی اور شے گل" },
+  "song-tu-jhoom": { title: "تو جھوم", artist: "عابدہ پروین اور نصیبو لال" },
+  "song-kana-yaari": { title: "کنا یاری", artist: "کیفی خلیل، ایوا بی اور وہاب بگٹی" },
+  "song-chhaap-tilak": { title: "چھاپ تلک", artist: "عابدہ پروین اور راحت فتح علی خان" },
+  "ad-bykea": { sponsor: "بائیکیا" },
+  "ad-easypaisa": { sponsor: "ایزی پیسہ" },
+  "ad-foodpanda": { sponsor: "فوڈ پانڈا" },
+  "ad-meezan": { sponsor: "میزان بینک" },
+  "ad-shan": { sponsor: "شان فوڈز" },
+  "ad-tapal": { sponsor: "تپال دانے دار" },
+  "ad-zong": { sponsor: "زونگ" },
+};
+
 // Songs aired in the previous show block — rotation rule forbids immediate repeats.
 let lastBlockSongIds: string[] = [];
 
@@ -87,14 +104,13 @@ async function getWeather(args: { city: string }) {
 // Tool: get_local_news (Gemini + Google Search grounding)
 // ---------------------------------------------------------------------------
 
-async function getLocalNews(ai: GoogleGenAI, model: string, args: { city: string; topicHint?: string }) {
+async function getLocalNews(ai: GoogleGenAI, model: string, args: { city: string }) {
   const today = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "Asia/Karachi" }).format(new Date());
   const prompt =
     `Today is ${today}. Use Google Search to find 3-4 light, radio-friendly news items or events in ${args.city} ` +
     `from the last 7 days (events, traffic, weather impact, sports, food, culture). Skip anything older. ` +
     `Avoid politics, violence and tragedy. ` +
-    (args.topicHint ? `Prefer items related to: ${args.topicHint}. ` : "") +
-    `One short line each, plain text.`;
+    `One short factual line each, plain text. Only include things the search results actually report.`;
   const res = await ai.models.generateContent({
     model,
     contents: prompt,
@@ -131,6 +147,8 @@ function searchSongLibrary(args: { query?: string; minBpm?: number; maxBpm?: num
         id: s.id,
         title: s.title,
         artist: s.artist,
+        titleUrdu: URDU_NAMES[s.id]?.title,
+        artistUrdu: URDU_NAMES[s.id]?.artist,
         genre: s.genre,
         bpm: s.bpm,
         durationSeconds: s.durationSeconds,
@@ -154,6 +172,7 @@ function getSponsorBookings() {
       return {
         adId: b.adId,
         sponsor: ad.sponsor,
+        sponsorUrdu: URDU_NAMES[b.adId]?.sponsor,
         category: ad.category,
         durationSeconds: ad.durationSeconds,
         priority: b.priority,
@@ -335,7 +354,6 @@ export const toolDeclarations: FunctionDeclaration[] = [
       type: Type.OBJECT,
       properties: {
         city: { type: Type.STRING },
-        topicHint: { type: Type.STRING, description: "Optional theme the producer asked for." },
       },
       required: ["city"],
     },
@@ -376,7 +394,7 @@ export const toolDeclarations: FunctionDeclaration[] = [
               segmentType: { type: Type.STRING, enum: SEGMENT_ORDER },
               title: { type: Type.STRING },
               subtitle: { type: Type.STRING },
-              spokenScript: { type: Type.STRING, description: "Voice segments only. One cue or spoken line per line; cues in [SFX: ...] / [Bed: ...] brackets." },
+              spokenScript: { type: Type.STRING, description: "Voice segments only. Spoken paragraphs one per line; cues on their own line in [SFX: ...] / [Bed: ...] brackets; for Urdu, end with one [Roman Urdu: \"...\"] line." },
               soundEffects: { type: Type.ARRAY, items: { type: Type.STRING } },
               audioBed: { type: Type.STRING },
               hostNotes: { type: Type.STRING },

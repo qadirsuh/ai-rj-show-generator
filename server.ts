@@ -4,6 +4,8 @@ import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
 import { runProgramDirector } from "./agent/programDirector";
+import { synthesize, ttsProviderStatus, TtsError } from "./agent/tts";
+import { findRjVoice, DEFAULT_RJ_VOICE_KEY } from "./src/data/rjVoices";
 import type { AgentStreamEvent } from "./src/types";
 
 dotenv.config();
@@ -419,6 +421,46 @@ function getEffectiveUpliftKey(): string {
   return ACTIVE_UPLIFT_API_KEY;
 }
 
+// API Route: RJ voice TTS — provider "uplift" (default) or "elevenlabs" (voice "yatin" | "charvi").
+// Urdu text gets aerab (zabar/zer/pesh) added by Gemini first for clearer pronunciation.
+app.post("/api/tts", async (req, res) => {
+  const { text, provider = "uplift", voice = DEFAULT_RJ_VOICE_KEY, aerab = true } = req.body || {};
+  if (!text || typeof text !== "string") {
+    return res.status(400).json({ success: false, error: "Text is required for TTS synthesis" });
+  }
+  if (provider !== "uplift" && provider !== "elevenlabs") {
+    return res.status(400).json({ success: false, error: `Unknown TTS provider "${provider}"` });
+  }
+  if (provider === "elevenlabs" && !findRjVoice(voice)) {
+    return res.status(400).json({ success: false, error: `Unknown RJ voice "${voice}"` });
+  }
+  try {
+    const { audio, spokenText } = await synthesize({
+      ai: getGeminiClient(),
+      text: text.trim(),
+      provider,
+      voice,
+      upliftKey: getEffectiveUpliftKey(),
+      aerab: aerab !== false,
+    });
+    return res.json({
+      success: true,
+      audioData: `data:audio/mpeg;base64,${audio.toString("base64")}`,
+      source: provider,
+      voice: provider === "elevenlabs" ? voice : "late-night-rj",
+      spokenText,
+    });
+  } catch (error: any) {
+    const status = error instanceof TtsError ? error.status : 500;
+    console.error("TTS error:", error?.message || error);
+    return res.status(status >= 400 && status < 600 ? status : 500).json({
+      success: false,
+      error: provider === "elevenlabs" ? "ElevenLabs TTS Error" : "Uplift AI TTS Error",
+      message: error?.message || String(error),
+    });
+  }
+});
+
 // API Route: Uplift AI Text-to-Speech proxy for Urdu voice generation
 app.post("/api/tts/uplift", async (req, res) => {
   try {
@@ -519,9 +561,10 @@ app.post("/api/tts/uplift", async (req, res) => {
 
 // API Route: Uplift AI Status check
 app.get("/api/tts/status", (req, res) => {
-  const hasKey = Boolean(getEffectiveUpliftKey());
+  const upliftKey = getEffectiveUpliftKey();
   res.json({
-    upliftConfigured: hasKey,
+    upliftConfigured: Boolean(upliftKey),
+    providers: ttsProviderStatus(upliftKey),
     supportedLanguages: ["ur", "ur-PK", "en-US", "en-GB"],
     defaultVoice: "late-night-rj",
     defaultFormat: "MP3_22050_128"
@@ -556,7 +599,7 @@ app.post("/api/generate-rundown", async (req, res) => {
   }
 
   try {
-    const rundown = await runProgramDirector(ai, process.env.GEMINI_MODEL || "gemini-3.7-flash", input, {
+    const rundown = await runProgramDirector(ai, process.env.GEMINI_MODEL || "gemini-3.8-flash", input, {
       deadlineMs: Number(process.env.GEMINI_TIMEOUT_MS) || 180000,
     });
     return res.json(rundown);
@@ -583,7 +626,7 @@ app.post("/api/generate-rundown/stream", async (req, res) => {
     return res.end();
   }
   try {
-    const rundown = await runProgramDirector(ai, process.env.GEMINI_MODEL || "gemini-3.7-flash", input, {
+    const rundown = await runProgramDirector(ai, process.env.GEMINI_MODEL || "gemini-3.8-flash", input, {
       deadlineMs: Number(process.env.GEMINI_TIMEOUT_MS) || 180000,
       onThinking: turn => send({ type: "thinking", turn }),
       onStep: step => send({ type: "step", step }),

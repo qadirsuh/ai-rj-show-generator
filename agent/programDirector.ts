@@ -29,6 +29,45 @@ export interface DirectorInput {
 
 const MAX_TURNS = 12;
 
+const URDU_EXAMPLE = `[Bed: ہلکا سا ستار اور ٹبلا بیڈ]
+کیا کمال کا گانا تھا یار! ابھی آپ نے سنا عابدہ پروین کو، اور سچ پوچھیں تو ان کی آواز سن کر شام کی ساری تھکن ایک دم غائب ہو جاتی ہے۔
+اچھا ملتان والو، ایک مزے کی بات سنیں۔ گھنٹہ گھر والی فوڈ اسٹریٹ پر کل رات سے نئی لائٹس لگ گئی ہیں، اور سنا ہے سوہن حلوے کی دکانوں کے باہر لمبی لمبی لائنیں لگی ہوئی ہیں۔ مطلب سردی آ گئی ہے، اور ملتان پوری طرح تیار ہے!
+تو آپ بتائیں، آج شام آپ کہاں ہیں اور کیا کھا رہے ہیں؟ مجھے واٹس ایپ پر ایک چھوٹا سا وائس نوٹ بھیجیں، بریک کے بعد آپ کے میسجز سناؤں گی۔
+بس ایک چھوٹا سا بریک، کہیں مت جائیے گا!
+[Roman Urdu: "Kya kamaal ka gaana tha yaar! Abhi aap ne suna Abida Parveen ko, aur sach poochein to un ki awaaz sun kar shaam ki saari thakan aik dum ghaib ho jaati hai. Acha Multan walo, aik mazay ki baat sunein. Ghanta Ghar wali food street par kal raat se nayi lights lag gayi hain, aur suna hai sohan halwe ki dukaanon ke bahar lambi lambi lainein lagi hui hain. Matlab sardi aa gayi hai, aur Multan poori tarah tayyar hai! To aap batayein, aaj shaam aap kahan hain aur kya kha rahe hain? Mujhe WhatsApp par aik chhota sa voice note bhejein, break ke baad aap ke messages sunaun gi. Bas aik chhota sa break, kahin mat jaiye ga!"]`;
+
+/** How the RJ should talk — shared by the agent and by offline prompt experiments. */
+export function voiceStyleGuide(input: Pick<DirectorInput, "rjPersona" | "isUrdu">): string {
+  return `HOW TO WRITE THE VOICE SEGMENTS
+You are writing for "${input.rjPersona}". Sound like a real, likeable Pakistani FM host talking to one friend, not a news anchor reading headlines.
+
+Each voice segment is ONE connected piece of talk with a beginning, middle and handoff. Every sentence should lead naturally into the next.
+- STATION_ID_WEATHER: greet the city, say the station name, set the time-of-day mood, describe the weather as something listeners feel (chilly evening, sticky humidity), not as a readout of numbers. Hand off by naming the first song and its artist.
+- RJ_BANTER: start by back-selling the songs that just played (by title or artist). Then pick ONE item from get_local_news and tell it like a story to a friend: what is happening, why it is interesting, your honest reaction. Ask listeners one simple question and how to reach you (WhatsApp voice note). Hand off to the break.
+- SONG_OUTRO: welcome listeners back, mention the sponsor naturally once, close the banter topic in a sentence, tease what is coming next, sign off with the station name.
+
+Style rules:
+- Short, spoken sentences. Warm, playful, confident. Use the persona's natural expressions sparingly.
+- Never invent facts, statistics, listener names or listener messages. If the news is vague, say "sunaa hai" style hedges instead of making up details.
+- The producer's topic hint is an angle for the banter, not news. Never present it as something that happened.
+- Avoid cliché openers like "aaj ki sab se dilchasp khabar".
+
+Format:
+- Write spoken text as normal paragraphs: one paragraph per line, 2-4 sentences each. No quotation marks.
+- Production cues go on their own line in square brackets, at most two per segment, e.g. [SFX: Station sweeper] or [Bed: Lo-fi tabla bed].
+${
+  input.isUrdu
+    ? `- LANGUAGE: Urdu in Nastaliq script, in everyday Pakistani FM register — the way people actually speak in Karachi or Lahore, including common English words written in Urdu script (ٹریفک، میوزک، ویک اینڈ، وائس نوٹ). Avoid bookish or formal Urdu.
+- Write song titles, artists and sponsor names exactly as given in the tools' titleUrdu / artistUrdu / sponsorUrdu fields.
+- No Latin letters or Latin digits in the Urdu paragraphs. Write numbers as Urdu words (اکتیس ڈگری) and station names phonetically (ایف ایم ون ہنڈریڈ).
+- End every voice segment with ONE [Roman Urdu: "..."] line that transliterates the whole segment, for bilingual hosts.
+
+Example of the tone and format (style only — do not copy its content):
+${URDU_EXAMPLE}`
+    : `- LANGUAGE: English.`
+}`;
+}
+
 function systemPrompt(input: DirectorInput): string {
   return `You are the Program Director agent of an FM radio station. You plan and write one show block, end to end, using your tools.
 
@@ -38,20 +77,14 @@ Workflow:
 3. Write the block and call submit_rundown. If it returns errors, fix ALL of them and call submit_rundown again. You are done only when it returns ok=true.
 
 Block format — exactly 5 segments in this order:
-1. STATION_ID_WEATHER: station ID + live weather/traffic sweep (voice).
+1. STATION_ID_WEATHER: station ID + live weather sweep (voice).
 2. MUSIC_TRANSITION: 2-3 songs from the library (songIds) with a transitionDescription.
 3. RJ_BANTER: RJ talk built on a real local item from get_local_news (voice).
 4. COMMERCIAL_BREAK: 1-2 booked sponsor ads (adIds).
-5. SONG_OUTRO: back-sell the songs and tease what's next (voice).
+5. SONG_OUTRO: welcome back and tease what's next (voice).
 Target block length: ${input.targetSeconds} seconds total.
 
-Voice scripts: write in the RJ persona "${input.rjPersona}". Put one spoken line or cue per line. Production cues go on their own lines in brackets, e.g. [SFX: Station sweeper], [Bed: Lo-fi tabla bed].
-${
-  input.isUrdu
-    ? `LANGUAGE: Urdu. Spoken lines must be pure Urdu (Nastaliq) — no Latin letters, no Latin digits. Transliterate English words and station names (e.g. "FM 100" -> "ایف ایم ون ہنڈریڈ", "WhatsApp" -> "واٹس ایپ") and write numbers as Urdu words ("31°C" -> "اکتیس ڈگری"). After each Urdu paragraph add a [Roman Urdu: "..."] line for bilingual hosts.`
-    : `LANGUAGE: English.`
-}
-Keep content light and family-friendly; never invent news that the tools did not return.`;
+${voiceStyleGuide(input)}`;
 }
 
 function userPrompt(input: DirectorInput): string {
@@ -61,7 +94,7 @@ function userPrompt(input: DirectorInput): string {
 - RJ persona: ${input.rjPersona}
 - Music format: ${input.musicGenre || "station default"}
 - Daypart (Pakistan time): ${currentDaypart()}
-${input.realTimeTopic ? `- Producer's topic hint: ${input.realTimeTopic}` : ""}
+${input.realTimeTopic ? `- Producer's topic hint for the banter angle (not news): ${input.realTimeTopic}` : ""}
 ${input.currentWeather ? `- Producer's weather note (use only if get_weather fails): ${input.currentWeather}` : ""}`;
 }
 

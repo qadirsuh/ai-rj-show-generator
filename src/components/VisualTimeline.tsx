@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
+import { VoiceSelector } from "./VoiceSelector";
 import { ShowBlockRundown, RundownSegment } from "../types";
 import { 
   Clock, 
@@ -96,6 +97,8 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
   }, []);
 
   const timelineBarRef = useRef<HTMLDivElement | null>(null);
+  const [hoverSeconds, setHoverSeconds] = useState<number | null>(null);
+  const [dragSeconds, setDragSeconds] = useState<number | null>(null);
   const activeItemIndexRef = useRef<number>(-1);
   const isPlayingRef = useRef<boolean>(false);
   isPlayingRef.current = isPlaying;
@@ -384,16 +387,10 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
     activeItemIndexRef.current = -1;
   };
 
-  // 6. Direct click seeking on the timeline bar
-  const handleTimelineSeek = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!timelineBarRef.current) return;
-    const rect = timelineBarRef.current.getBoundingClientRect();
-    const clickX = e.clientX - rect.left;
-    const percentage = Math.max(0, Math.min(1, clickX / rect.width));
-    const targetSeconds = percentage * totalSeconds;
-
-    // Immediately seek audio and start playing if not already playing
-    seekAndPlayFromTimestamp(targetSeconds, true);
+  // 6. Pointer position on the seek bar → seconds
+  const secondsAtPointer = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * totalSeconds;
   };
 
   const getSegmentTheme = (type: string) => {
@@ -462,6 +459,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
   };
 
   const playheadPercent = totalSeconds > 0 ? (currentPlayheadSeconds / totalSeconds) * 100 : 0;
+  const displayPercent = totalSeconds > 0 && dragSeconds !== null ? (dragSeconds / totalSeconds) * 100 : playheadPercent;
 
   return (
     <div id="visual-timeline-container" className="bg-[#0f1117] border border-slate-800 rounded-2xl p-4 sm:p-6 shadow-2xl space-y-4">
@@ -519,7 +517,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
               )}
             </div>
             <p className="text-xs text-slate-400">
-              Click anywhere on the timeline or segment blocks to seek instantly • Real media lengths & zero gap transitions
+              Click or drag on the bar to seek • ← / → to skip 5s • segment cards jump to a segment
             </p>
           </div>
         </div>
@@ -586,6 +584,9 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
         </div>
       </div>
 
+      {/* RJ voice provider toggle (Uplift AI / ElevenLabs Yatin or Charvi) */}
+      <VoiceSelector />
+
       {/* ACTIVE ITEM & AUDIO STATUS TICKER */}
       <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-slate-950/80 border border-slate-800/80 rounded-xl text-xs">
         <div className="flex items-center gap-2 flex-wrap">
@@ -632,87 +633,99 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
           {isNextUpliftConverted ? (
             <span className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-400 bg-emerald-950/60 border border-emerald-800/60 px-2 py-0.5 rounded-md">
               <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-              ⚡ Uplift AI Seg 03 TTS Buffered & Ready
+              Seg 03 voice buffered & ready
             </span>
           ) : (
             <span className="inline-flex items-center gap-1 font-mono text-[10px] text-purple-400 bg-purple-950/60 border border-purple-800/60 px-2 py-0.5 rounded-md">
               <Sparkles className="w-3 h-3 text-purple-400 animate-spin" />
-              ⚡ Uplift AI Background Pre-converter Active
+              Pre-loading Seg 03 voice…
             </span>
           )}
         </div>
       </div>
 
-      {/* CONTINUOUS TIMELINE SCRUBBER BAR WITH INSTANT CLICK-TO-SEEK */}
-      <div className="space-y-2">
+      {/* CONTINUOUS SEEK BAR — one track for the whole block; segment navigation lives in the cards below */}
+      <div className="space-y-1.5">
         <div
           ref={timelineBarRef}
-          onClick={handleTimelineSeek}
-          className="relative w-full h-16 bg-slate-950 rounded-xl p-1 border border-slate-800 flex gap-1 cursor-pointer overflow-hidden shadow-inner select-none group hover:border-slate-600 transition-colors"
-          title="Click anywhere to instantly seek audio playback to that exact second"
+          role="slider"
+          tabIndex={0}
+          aria-label="Broadcast position"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(totalSeconds)}
+          aria-valuenow={Math.round(currentPlayheadSeconds)}
+          aria-valuetext={`${formatMinSec(currentPlayheadSeconds)} of ${formatMinSec(totalSeconds)}`}
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            setDragSeconds(secondsAtPointer(e));
+          }}
+          onPointerMove={(e) => {
+            const secs = secondsAtPointer(e);
+            setHoverSeconds(secs);
+            if (dragSeconds !== null) setDragSeconds(secs);
+          }}
+          onPointerUp={(e) => {
+            if (dragSeconds === null) return;
+            const secs = secondsAtPointer(e);
+            setDragSeconds(null);
+            // Seek once on release instead of on every pointer move
+            seekAndPlayFromTimestamp(Math.min(secs, Math.max(0, totalSeconds - 0.5)), true);
+          }}
+          onPointerCancel={() => setDragSeconds(null)}
+          onPointerLeave={() => setHoverSeconds(null)}
+          onKeyDown={(e) => {
+            const step = e.shiftKey ? 15 : 5;
+            if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+              e.preventDefault();
+              const delta = e.key === "ArrowRight" ? step : -step;
+              seekAndPlayFromTimestamp(Math.max(0, Math.min(totalSeconds - 0.5, currentPlayheadSeconds + delta)), true);
+            } else if (e.key === "Home") {
+              e.preventDefault();
+              seekAndPlayFromTimestamp(0, true);
+            }
+          }}
+          className="group relative w-full h-6 flex items-center cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-full"
         >
-          {/* Sub-item subdivisions inside segments */}
-          {flattenedTimelineItems.map((item, idx) => {
-            const widthPercent = (item.durationSeconds / totalSeconds) * 100;
-            const isCurrentActive = currentPlayheadSeconds >= item.globalStartSeconds && currentPlayheadSeconds < item.globalEndSeconds;
-            const theme = getSegmentTheme(item.segmentType);
-
-            return (
+          {/* Track */}
+          <div className="relative w-full h-1.5 group-hover:h-2.5 transition-all duration-150 rounded-full bg-slate-800 overflow-hidden">
+            {/* Hover preview fill */}
+            {hoverSeconds !== null && (
               <div
-                key={`${item.segmentId}-${item.itemType}-${idx}`}
-                style={{ width: `${Math.max(3, widthPercent)}%` }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectSegment(item.segmentId);
-                  seekAndPlayFromTimestamp(item.globalStartSeconds, true);
-                }}
-                className={`h-full rounded-lg ${theme.bg} transition-all duration-150 flex flex-col justify-between p-1.5 text-white relative select-none cursor-pointer ${
-                  isCurrentActive
-                    ? "brightness-125 ring-2 ring-white/90 shadow-lg"
-                    : "opacity-80 hover:opacity-100 hover:brightness-110"
-                }`}
-                title={`Click to play: ${item.itemTitle} (${formatMinSec(item.durationSeconds)})`}
-              >
-                <div className="flex items-center justify-between gap-1 overflow-hidden">
-                  <span className="text-[9px] font-mono font-bold bg-black/40 px-1 py-0.2 rounded shrink-0">
-                    0{item.segmentIndex}
-                  </span>
-                  <span className="text-[10px] font-bold truncate">
-                    {item.itemTitle}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-[9px] font-mono opacity-90">
-                  <span className="truncate">{formatMinSec(item.globalStartSeconds)}</span>
-                  <span className="bg-black/30 px-1 rounded font-semibold">{formatMinSec(item.durationSeconds)}</span>
-                </div>
-              </div>
-            );
-          })}
-
-          {/* MOVING VERTICAL PLAYHEAD LINE */}
-          <div
-            style={{ left: `${Math.max(0, Math.min(100, playheadPercent))}%` }}
-            className="absolute top-0 bottom-0 w-1 bg-white shadow-[0_0_12px_#ffffff] z-30 pointer-events-none transition-all duration-75"
-          >
-            {/* Playhead Top Knob */}
-            <div className="absolute -top-1 -left-1.5 w-4 h-3 bg-white rounded-sm shadow-md flex items-center justify-center">
-              <div className="w-1.5 h-1.5 bg-blue-600 rounded-full" />
-            </div>
-
-            {/* Playhead Bottom Knob */}
-            <div className="absolute -bottom-1 -left-1.5 w-4 h-3 bg-white rounded-sm shadow-md flex items-center justify-center">
-              <div className="w-1.5 h-1.5 bg-blue-600 rounded-full" />
-            </div>
+                className="absolute inset-y-0 left-0 bg-slate-600/60"
+                style={{ width: `${(hoverSeconds / totalSeconds) * 100}%` }}
+              />
+            )}
+            {/* Progress fill */}
+            <div
+              className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-blue-500 to-cyan-400"
+              style={{ width: `${Math.max(0, Math.min(100, displayPercent))}%` }}
+            />
           </div>
+
+          {/* Knob */}
+          <div
+            className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white shadow-[0_0_10px_rgba(56,189,248,0.7)] scale-90 group-hover:scale-110 transition-transform pointer-events-none"
+            style={{ left: `${Math.max(0, Math.min(100, displayPercent))}%` }}
+          />
+
+          {/* Hover tooltip: time + segment under the cursor */}
+          {hoverSeconds !== null && (
+            <div
+              className="absolute bottom-full mb-1.5 -translate-x-1/2 px-2 py-1 rounded-md bg-slate-900 border border-slate-700 text-[10px] font-mono text-slate-200 whitespace-nowrap pointer-events-none shadow-lg"
+              style={{ left: `${Math.max(4, Math.min(96, (hoverSeconds / totalSeconds) * 100))}%` }}
+            >
+              {formatMinSec(hoverSeconds)}
+              {(() => {
+                const seg = segmentTimeMap.find(m => hoverSeconds >= m.startSeconds && hoverSeconds < m.endSeconds);
+                return seg ? <span className="text-slate-400"> · SEG 0{seg.segment.segmentIndex}</span> : null;
+              })()}
+            </div>
+          )}
         </div>
 
-        {/* Time Marker Scale (00:00 to Total Length) */}
-        <div className="flex justify-between text-[10px] font-mono text-slate-500 px-1">
-          <span>00:00 [START]</span>
-          <span>{formatMinSec(totalSeconds * 0.25)}</span>
-          <span>{formatMinSec(totalSeconds * 0.5)}</span>
-          <span>{formatMinSec(totalSeconds * 0.75)}</span>
-          <span>{formatMinSec(totalSeconds)} [END]</span>
+        <div className="flex justify-between text-[11px] font-mono text-slate-400 px-0.5">
+          <span className="text-white">{formatMinSec(dragSeconds ?? currentPlayheadSeconds)}</span>
+          <span>{formatMinSec(totalSeconds)}</span>
         </div>
       </div>
 
