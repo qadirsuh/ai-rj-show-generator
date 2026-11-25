@@ -90,7 +90,17 @@ export interface AgentTraceStep {
   resultSummary: string;
   ok: boolean;
   ms: number;
+  /** Validator errors when submit_rundown rejected the draft. */
+  errors?: string[];
+  /** Web sources returned by get_local_news. */
+  sources?: Array<{ title?: string; url?: string }>;
 }
+
+/** Events streamed (NDJSON) by POST /api/generate-rundown/stream. */
+export type AgentStreamEvent =
+  | { type: "thinking"; turn: number }
+  | { type: "step"; step: AgentTraceStep }
+  | { type: "done"; rundown: ShowBlockRundown; fallback?: boolean; error?: string };
 
 export interface GenerateRequestPayload {
   stationName: string;

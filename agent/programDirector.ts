@@ -70,6 +70,32 @@ function summarize(value: unknown, max = 300): string {
   return s.length > max ? s.slice(0, max) + "…" : s;
 }
 
+/** Short, human-readable outcome of a tool call for the live trace panel. */
+function describeResult(tool: string, r: any): string {
+  if (r?.error) return `Failed: ${r.error}`;
+  switch (tool) {
+    case "get_weather":
+      return `${r.city}: ${Math.round(r.temperatureC)}°C, ${r.condition}, humidity ${r.humidityPct}% (high ${Math.round(r.todayHighC)}° / low ${Math.round(r.todayLowC)}°)`;
+    case "get_local_news": {
+      const lines = String(r.headlines || "").split("\n").map((l: string) => l.replace(/^[-*•\d.\s]+/, "").trim()).filter(Boolean);
+      const origin = r.sources?.length ? `from ${r.sources.length} web sources` : "UNVERIFIED (search returned no sources)";
+      return `${lines.length} local items ${origin} — "${summarize(lines[0] ?? "", 110)}"`;
+    }
+    case "search_song_library": {
+      const blocked = r.songs.filter((s: any) => s.playedInLastBlock).length;
+      return `${r.songs.length} songs available${blocked ? `, ${blocked} blocked by rotation` : ""}`;
+    }
+    case "get_sponsor_bookings": {
+      const eligible = r.bookings.filter((b: any) => b.bookedForCurrentDaypart && b.spotsRemainingToday > 0);
+      return `${r.daypart} daypart: ${eligible.length} of ${r.bookings.length} sponsors eligible (${eligible.map((b: any) => b.sponsor.split(" ")[0]).join(", ")})`;
+    }
+    case "submit_rundown":
+      return r.ok ? `Accepted — ${r.totalSeconds}s block passed all station rules` : `Rejected — ${r.errors.length} rule violation${r.errors.length === 1 ? "" : "s"} to fix`;
+    default:
+      return summarize(r);
+  }
+}
+
 const fmt = (sec: number) =>
   `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
 
@@ -179,7 +205,7 @@ export async function runProgramDirector(
   ai: GoogleGenAI,
   model: string,
   input: DirectorInput,
-  opts: { deadlineMs: number; onStep?: (step: AgentTraceStep) => void }
+  opts: { deadlineMs: number; onStep?: (step: AgentTraceStep) => void; onThinking?: (turn: number) => void }
 ): Promise<ShowBlockRundown> {
   const startedAt = Date.now();
   const trace: AgentTraceStep[] = [];
@@ -195,6 +221,7 @@ export async function runProgramDirector(
 
   for (let turn = 1; turn <= MAX_TURNS; turn++) {
     if (Date.now() - startedAt > opts.deadlineMs) throw new Error(`Agent exceeded ${opts.deadlineMs / 1000}s deadline`);
+    opts.onThinking?.(turn);
 
     const response = await ai.models.generateContent({
       model,
@@ -240,14 +267,11 @@ export async function runProgramDirector(
         turn,
         tool: call.name!,
         args: call.name === "submit_rundown" ? `${(call.args as any)?.segments?.length ?? 0} segments` : summarize(call.args, 160),
-        resultSummary:
-          call.name === "submit_rundown"
-            ? result.ok
-              ? `accepted (~${result.totalSeconds}s)`
-              : `rejected: ${result.errors.join(" | ")}`
-            : summarize(result),
+        resultSummary: describeResult(call.name!, result),
         ok,
         ms,
+        errors: call.name === "submit_rundown" && !result?.ok ? result?.errors : undefined,
+        sources: call.name === "get_local_news" ? result?.sources : undefined,
       });
     }
 

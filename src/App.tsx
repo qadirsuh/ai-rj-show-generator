@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Header } from "./components/Header";
 import { ProducerDashboard } from "./components/ProducerDashboard";
 import { VisualTimeline } from "./components/VisualTimeline";
 import { SegmentCard } from "./components/SegmentCard";
-import { ShowBlockRundown, RundownSegment, GenerateRequestPayload, MusicTrack, CommercialAd } from "./types";
+import { ShowBlockRundown, RundownSegment, GenerateRequestPayload, MusicTrack, CommercialAd, AgentTraceStep, AgentStreamEvent } from "./types";
+import { AgentTracePanel } from "./components/AgentTracePanel";
 import { 
   playVoiceTrackSpeech, 
   stopVoiceTrackSpeech, 
@@ -22,18 +23,27 @@ export function App() {
   const [onAir, setOnAir] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [isNextUpliftConverted, setIsNextUpliftConverted] = useState<boolean>(false);
+  const [agentSteps, setAgentSteps] = useState<AgentTraceStep[]>([]);
+  const [agentThinkingTurn, setAgentThinkingTurn] = useState<number | null>(null);
+  const [agentStartedAt, setAgentStartedAt] = useState<number | null>(null);
+  const [agentFallbackReason, setAgentFallbackReason] = useState<string | null>(null);
 
-  // Initialize with authentic Pakistani Urdu FM 100 station configuration on first load
+  // Initialize with authentic Pakistani Urdu FM 100 station configuration on first load.
+  // Guarded so React StrictMode's double effect run in dev doesn't start two agent runs.
+  const initialGenerateStarted = useRef(false);
   useEffect(() => {
-    handleGenerate({
-      stationName: "FM 100 Pakistan",
-      city: "Karachi, Pakistan",
-      rjPersona: "RJ Fareeha - Subha Bakhair Chai & Masti",
-      realTimeTopic: "Stress buster & WhatsApp voice notes",
-      currentWeather: "31°C, Warm sea breeze with bright sunshine",
-      musicGenre: "Pakistani Pop, Coke Studio & Classic Hits",
-      frequencyOrTagline: "Pakistan's #1 Hit Radio (104.0 FM)"
-    });
+    if (!initialGenerateStarted.current) {
+      initialGenerateStarted.current = true;
+      handleGenerate({
+        stationName: "FM 100 Pakistan",
+        city: "Karachi, Pakistan",
+        rjPersona: "RJ Fareeha - Subha Bakhair Chai & Masti",
+        realTimeTopic: "Stress buster & WhatsApp voice notes",
+        currentWeather: "31°C, Warm sea breeze with bright sunshine",
+        musicGenre: "Pakistani Pop, Coke Studio & Classic Hits",
+        frequencyOrTagline: "Pakistan's #1 Hit Radio (104.0 FM)"
+      });
+    }
 
     const unsubscribe = subscribeToUpliftErrors((err) => {
       setError(err.message);
@@ -48,32 +58,58 @@ export function App() {
     setIsLoading(true);
     setError(null);
     setIsNextUpliftConverted(false);
+    setAgentSteps([]);
+    setAgentThinkingTurn(null);
+    setAgentFallbackReason(null);
+    setAgentStartedAt(Date.now());
     try {
-      const res = await fetch("/api/generate-rundown", {
+      const res = await fetch("/api/generate-rundown/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
       });
+      if (!res.ok || !res.body) {
+        throw new Error(`Server returned status ${res.status}`);
+      }
 
-      const contentType = res.headers.get("content-type") || "";
-      if (res.ok && contentType.includes("application/json")) {
-        const data: ShowBlockRundown = await res.json();
-        setRundown(data);
-        if (data.segments && data.segments.length > 0) {
-          setSelectedSegmentId(data.segments[0].id);
-          // Prefetch Segment 3 uplift TTS
-          const seg3 = data.segments.find(s => s.id === "seg-3" || s.segmentType === "RJ_BANTER");
-          if (seg3 && seg3.spokenScript) {
-            prefetchUpliftTTS(seg3.spokenScript).then(() => {
-              setIsNextUpliftConverted(true);
-            });
+      // Read NDJSON events as the agent works: thinking → step → … → done
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let data: ShowBlockRundown | null = null;
+      while (true) {
+        const { value, done } = await reader.read();
+        if (value) buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = done ? "" : lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const event: AgentStreamEvent = JSON.parse(line);
+          if (event.type === "thinking") setAgentThinkingTurn(event.turn);
+          else if (event.type === "step") setAgentSteps(prev => [...prev, event.step]);
+          else if (event.type === "done") {
+            data = event.rundown;
+            if (event.fallback) setAgentFallbackReason(event.error || "unknown error");
           }
         }
-      } else {
-        throw new Error(`Server returned status ${res.status} with content ${contentType}`);
+        if (done) break;
+      }
+      if (!data) throw new Error("Stream ended without a rundown");
+
+      setRundown(data);
+      if (data.segments && data.segments.length > 0) {
+        setSelectedSegmentId(data.segments[0].id);
+        // Prefetch Segment 3 uplift TTS
+        const seg3 = data.segments.find(s => s.id === "seg-3" || s.segmentType === "RJ_BANTER");
+        if (seg3 && seg3.spokenScript) {
+          prefetchUpliftTTS(seg3.spokenScript).then(() => {
+            setIsNextUpliftConverted(true);
+          });
+        }
       }
     } catch (err: any) {
       console.error("Error generating rundown:", err);
+      setAgentFallbackReason(err?.message || "network error");
       // If server error or timeout, load default station rundown smoothly without crashing
       const fallbackRundown: ShowBlockRundown = {
         id: `block-urdu-${Date.now()}`,
@@ -222,6 +258,7 @@ export function App() {
       }
     } finally {
       setIsLoading(false);
+      setAgentThinkingTurn(null);
     }
   };
 
@@ -465,6 +502,15 @@ export function App() {
           onGenerate={handleGenerate}
           isLoading={isLoading}
           initialConfig={rundown?.stationConfig}
+        />
+
+        {/* Live view of the Program Director agent's tool calls */}
+        <AgentTracePanel
+          steps={agentSteps}
+          isRunning={isLoading}
+          thinkingTurn={agentThinkingTurn}
+          startedAt={agentStartedAt}
+          fallbackReason={agentFallbackReason}
         />
 
         {rundown && (

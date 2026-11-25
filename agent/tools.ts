@@ -88,9 +88,11 @@ async function getWeather(args: { city: string }) {
 // ---------------------------------------------------------------------------
 
 async function getLocalNews(ai: GoogleGenAI, model: string, args: { city: string; topicHint?: string }) {
+  const today = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "Asia/Karachi" }).format(new Date());
   const prompt =
-    `List 3-4 light, radio-friendly things happening in or relevant to ${args.city} today ` +
-    `(events, traffic, weather impact, sports, food, culture). Avoid politics, violence and tragedy. ` +
+    `Today is ${today}. Use Google Search to find 3-4 light, radio-friendly news items or events in ${args.city} ` +
+    `from the last 7 days (events, traffic, weather impact, sports, food, culture). Skip anything older. ` +
+    `Avoid politics, violence and tragedy. ` +
     (args.topicHint ? `Prefer items related to: ${args.topicHint}. ` : "") +
     `One short line each, plain text.`;
   const res = await ai.models.generateContent({
@@ -103,6 +105,13 @@ async function getLocalNews(ai: GoogleGenAI, model: string, args: { city: string
       ?.map(ch => ({ title: ch.web?.title, url: ch.web?.uri }))
       .filter(s => s.url)
       .slice(0, 5) ?? [];
+  if (sources.length === 0) {
+    return {
+      headlines: res.text ?? "",
+      sources,
+      warning: "No web search results were returned; these items are NOT verified news. Treat them as general color only and do not present them as today's news.",
+    };
+  }
   return { headlines: res.text ?? "", sources };
 }
 

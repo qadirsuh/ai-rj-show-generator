@@ -4,11 +4,12 @@ import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
 import { runProgramDirector } from "./agent/programDirector";
+import type { AgentStreamEvent } from "./src/types";
 
 dotenv.config();
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 app.use(express.json());
 
@@ -528,7 +529,7 @@ app.get("/api/tts/status", (req, res) => {
 });
 
 // API Routes
-app.post("/api/generate-rundown", async (req, res) => {
+function directorInputFrom(body: any) {
   const {
     stationName = "FM 100 Pakistan",
     city = "Karachi, Pakistan",
@@ -538,32 +539,61 @@ app.post("/api/generate-rundown", async (req, res) => {
     musicGenre = "Pakistani Pop, Coke Studio & Classic Hits",
     frequencyOrTagline = "Pakistan's #1 Hit Radio",
     targetDurationSeconds = 300,
-  } = req.body || {};
+  } = body || {};
+  return {
+    stationName, frequencyOrTagline, city, rjPersona, realTimeTopic, currentWeather, musicGenre,
+    isUrdu: isUrduContent(`${stationName} ${city} ${rjPersona} ${realTimeTopic} ${musicGenre}`),
+    targetSeconds: Math.min(Math.max(Number(targetDurationSeconds) || 300, 200), 420),
+  };
+}
 
+app.post("/api/generate-rundown", async (req, res) => {
+  const input = directorInputFrom(req.body);
   const ai = getGeminiClient();
   if (!ai) {
     console.log("No GEMINI_API_KEY configured, returning fallback rundown.");
-    return res.json(generateFallbackRundown({ stationName, city, rjPersona, realTimeTopic, currentWeather, musicGenre, frequencyOrTagline }));
+    return res.json(generateFallbackRundown(input));
   }
 
   try {
-    const isUrdu = isUrduContent(`${stationName} ${city} ${rjPersona} ${realTimeTopic} ${musicGenre}`);
-    const rundown = await runProgramDirector(
-      ai,
-      process.env.GEMINI_MODEL || "gemini-3.7-flash",
-      {
-        stationName, frequencyOrTagline, city, rjPersona, realTimeTopic, currentWeather, musicGenre,
-        isUrdu,
-        targetSeconds: Math.min(Math.max(Number(targetDurationSeconds) || 300, 200), 420),
-      },
-      { deadlineMs: Number(process.env.GEMINI_TIMEOUT_MS) || 180000 }
-    );
+    const rundown = await runProgramDirector(ai, process.env.GEMINI_MODEL || "gemini-3.7-flash", input, {
+      deadlineMs: Number(process.env.GEMINI_TIMEOUT_MS) || 180000,
+    });
     return res.json(rundown);
   } catch (error: any) {
     console.error("Program Director agent error:", error);
     // Fallback to avoid failing the user request
     return res.json(generateFallbackRundown(req.body || {}));
   }
+});
+
+// Streaming variant: emits the agent's thinking/tool steps live as NDJSON, then the final rundown.
+app.post("/api/generate-rundown/stream", async (req, res) => {
+  res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders();
+  const send = (event: AgentStreamEvent) => res.write(JSON.stringify(event) + "\n");
+
+  const body = req.body || {};
+  const input = directorInputFrom(body);
+  const ai = getGeminiClient();
+  if (!ai) {
+    send({ type: "done", rundown: generateFallbackRundown(input) as any, fallback: true, error: "GEMINI_API_KEY is not configured" });
+    return res.end();
+  }
+  try {
+    const rundown = await runProgramDirector(ai, process.env.GEMINI_MODEL || "gemini-3.7-flash", input, {
+      deadlineMs: Number(process.env.GEMINI_TIMEOUT_MS) || 180000,
+      onThinking: turn => send({ type: "thinking", turn }),
+      onStep: step => send({ type: "step", step }),
+    });
+    send({ type: "done", rundown });
+  } catch (error: any) {
+    console.error("Program Director agent error:", error);
+    send({ type: "done", rundown: generateFallbackRundown(body) as any, fallback: true, error: error?.message || String(error) });
+  }
+  res.end();
 });
 
 // Quick preset suggestions endpoint
