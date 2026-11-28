@@ -88,11 +88,35 @@ async function elevenLabsSynthesize(text: string, voiceKey: string): Promise<Buf
   return withElevenSlot(() => elevenLabsRequest(text, voiceKey));
 }
 
+// Each library voice's creator-recommended settings (stability, similarity, style, speed), cached per voice.
+const voiceSettingsCache = new Map<string, Promise<Record<string, unknown> | undefined>>();
+function creatorVoiceSettings(voiceId: string, apiKey: string): Promise<Record<string, unknown> | undefined> {
+  if (!voiceSettingsCache.has(voiceId)) {
+    voiceSettingsCache.set(
+      voiceId,
+      fetch(`https://api.elevenlabs.io/v1/voices/${encodeURIComponent(voiceId)}?with_settings=true`, {
+        headers: { "xi-api-key": apiKey },
+      })
+        .then(r => (r.ok ? r.json() : undefined))
+        .then(v => v?.settings ?? undefined)
+        .catch(() => {
+          voiceSettingsCache.delete(voiceId); // retry on the next request
+          return undefined;
+        })
+    );
+  }
+  return voiceSettingsCache.get(voiceId)!;
+}
+
 async function elevenLabsRequest(text: string, voiceKey: string, attempt = 1): Promise<Buffer> {
   const apiKey = process.env.ELEVENLABS_API_KEY;
   if (!apiKey) throw new TtsError("ElevenLabs is not configured: set ELEVENLABS_API_KEY in .env", 401);
   const voiceId = findRjVoice(voiceKey)?.voiceId;
   if (!voiceId) throw new TtsError(`Unknown RJ voice "${voiceKey}"`, 400);
+  const modelId = process.env.ELEVENLABS_MODEL || "eleven_v3";
+  // The library voices are tuned by their creators for multilingual v2 / v4; send those
+  // settings so the app sounds like the ElevenLabs preview. eleven_v3 uses its own defaults.
+  const voiceSettings = modelId === "eleven_v3" ? undefined : await creatorVoiceSettings(voiceId, apiKey);
   const res = await fetch(
     `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`,
     {
@@ -100,7 +124,8 @@ async function elevenLabsRequest(text: string, voiceKey: string, attempt = 1): P
       headers: { "xi-api-key": apiKey, "Content-Type": "application/json", Accept: "audio/mpeg" },
       body: JSON.stringify({
         text,
-        model_id: process.env.ELEVENLABS_MODEL || "eleven_v3",
+        model_id: modelId,
+        ...(voiceSettings ? { voice_settings: voiceSettings } : {}),
       }),
     }
   );
