@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
-import { VoiceSelector } from "./VoiceSelector";
 import { ShowBlockRundown, RundownSegment } from "../types";
 import { 
   Clock, 
@@ -461,191 +460,66 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
   const playheadPercent = totalSeconds > 0 ? (currentPlayheadSeconds / totalSeconds) * 100 : 0;
   const displayPercent = totalSeconds > 0 && dragSeconds !== null ? (dragSeconds / totalSeconds) * 100 : playheadPercent;
 
+  const kindLabel = !isPlaying
+    ? "Ready to play"
+    : isVoiceSpeaking
+      ? "RJ on air"
+      : isMusicPlaying
+        ? "Now playing"
+        : "Ad break";
+  const nowTitle = activeFlattenedItem?.itemTitle || activeSegmentItem?.segment.title || rundown.blockTitle;
+  const segmentIndex = activeSegmentItem?.segment.segmentIndex || 1;
+
   return (
-    <div id="visual-timeline-container" className="bg-[#0f1117] border border-slate-800 rounded-2xl p-4 sm:p-6 shadow-2xl space-y-4">
-      {/* Uplift AI Timeline Error Alert (RED) */}
+    <div
+      id="visual-timeline-container"
+      role="region"
+      aria-label="Show player"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-800 bg-[#0b0d12]/90 backdrop-blur-md"
+    >
       {timelineError && (
-        <div 
-          id="timeline-uplift-error-alert" 
-          role="alert"
-          className="p-3.5 bg-red-950/90 border-2 border-red-500 rounded-xl text-xs text-red-100 flex items-start justify-between gap-3 shadow-xl shadow-red-950/70 animate-in fade-in"
-        >
-          <div className="flex items-start gap-2.5">
-            <div className="p-1 rounded bg-red-900 border border-red-500 text-red-200 shrink-0 mt-0.5">
-              <AlertCircle className="w-4 h-4 text-red-300" />
-            </div>
-            <div className="space-y-0.5">
-              <div className="flex items-center gap-2">
-                <span className="bg-red-500 text-black font-black text-[9px] px-1.5 py-0.2 rounded uppercase">
-                  PLAYBACK STOPPED
-                </span>
-                <span className="font-bold text-red-300 text-xs uppercase tracking-wider">
-                  Uplift AI Error
-                </span>
-              </div>
-              <p className="font-mono text-red-100 text-xs leading-relaxed select-text pt-0.5">
-                {timelineError}
-              </p>
-            </div>
+        <div role="alert" className="border-b border-red-900/60 bg-red-950/70">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-1.5 flex items-center justify-between gap-3 text-xs text-red-200">
+            <span className="flex items-center gap-2 min-w-0">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0 text-red-400" />
+              <span className="truncate">Playback stopped: {timelineError}</span>
+            </span>
+            <button type="button" onClick={() => setTimelineError(null)} className="shrink-0 text-red-300 hover:text-white">
+              Dismiss
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setTimelineError(null)}
-            className="text-red-400 hover:text-white text-xs px-2 py-1 rounded hover:bg-red-900/60 transition shrink-0"
-          >
-            Dismiss
-          </button>
         </div>
       )}
 
-      {/* Header Info & Continuous Player Controls */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-800">
-        <div className="flex items-center gap-3">
-          <div className={`p-2.5 rounded-xl border ${isPlaying ? "bg-red-500/20 border-red-500/40 text-red-400" : "bg-blue-500/20 border-blue-500/40 text-blue-400"}`}>
-            <RadioTower className={`w-5 h-5 ${isPlaying ? "animate-pulse" : ""}`} />
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center gap-3 sm:gap-5">
+        {/* Play / pause */}
+        <button
+          type="button"
+          id="master-continuous-play-btn"
+          onClick={handleToggleMasterPlay}
+          aria-label={isPlaying ? "Pause show" : "Play show"}
+          className="shrink-0 w-11 h-11 rounded-full bg-white text-slate-950 flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 transition"
+        >
+          {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current translate-x-[1px]" />}
+        </button>
+
+        {/* Now playing */}
+        <div className="min-w-0 w-32 sm:w-60 shrink-0">
+          <div className="flex items-center gap-1.5 text-[11px] text-slate-400 whitespace-nowrap">
+            {isPlaying && <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />}
+            <span className="hidden sm:inline">{kindLabel}</span>
+            <span className="hidden sm:inline text-slate-600">·</span>
+            <span>Segment {segmentIndex} of {rundown.segments.length}</span>
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-white uppercase tracking-widest">
-                Continuous Broadcast Player (Gapless & Seekable)
-              </h3>
-              {isPlaying && (
-                <span className="flex items-center gap-1 text-[10px] font-mono font-bold text-red-400 bg-red-950/80 px-2 py-0.5 rounded-full border border-red-800/60 animate-pulse">
-                  <span className="w-1.5 h-1.5 rounded-full bg-red-400 animate-ping" />
-                  LIVE ON-AIR
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-400">
-              Click or drag on the bar to seek • ← / → to skip 5s • segment cards jump to a segment
-            </p>
-          </div>
+          <div className="text-sm font-medium text-white truncate" title={nowTitle}>{nowTitle}</div>
         </div>
 
-        {/* Master Player Deck */}
-        <div className="flex flex-wrap items-center gap-3 font-mono">
-          {/* Main Play / Pause Button */}
-          <button
-            type="button"
-            id="master-continuous-play-btn"
-            onClick={handleToggleMasterPlay}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold shadow-lg transition-all ${
-              isPlaying
-                ? "bg-amber-600 hover:bg-amber-500 text-white shadow-amber-900/30"
-                : "bg-blue-600 hover:bg-blue-500 text-white shadow-blue-900/30"
-            }`}
-          >
-            {isPlaying ? (
-              <>
-                <Pause className="w-4 h-4 fill-current" />
-                <span>PAUSE BROADCAST</span>
-              </>
-            ) : (
-              <>
-                <Play className="w-4 h-4 fill-current" />
-                <span>PLAY CONTINUOUS</span>
-              </>
-            )}
-          </button>
-
-          {/* Reset button */}
-          <button
-            type="button"
-            onClick={handleResetTimeline}
-            className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold border border-slate-700 transition"
-            title="Reset playback to 00:00"
-          >
-            <RotateCcw className="w-4 h-4" />
-          </button>
-
-          {/* Auto-Fit Block Lengths Button */}
-          {onAutoFitBlockLengths && (
-            <button
-              type="button"
-              onClick={onAutoFitBlockLengths}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-950/70 hover:bg-indigo-900/80 text-indigo-300 hover:text-white rounded-xl text-xs font-semibold border border-indigo-700/50 shadow transition"
-              title="Recalculate segment durations to match exact spoken script length"
-            >
-              <Wand2 className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Fit Exact Lengths</span>
-            </button>
-          )}
-
-          {/* Time Counter Readout */}
-          <div className="bg-slate-950 border border-slate-800 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-2">
-            <Clock className="w-3.5 h-3.5 text-blue-400" />
-            <span className="text-white">{formatMinSec(currentPlayheadSeconds)}</span>
-            <span className="text-slate-600">/</span>
-            <span className="text-slate-400">{formatMinSec(totalSeconds)}</span>
-            <span className="text-[10px] text-blue-400 font-mono ml-1">
-              ({Math.round(playheadPercent)}%)
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* RJ voice provider toggle (Uplift AI / ElevenLabs Yatin or Charvi) */}
-      <VoiceSelector />
-
-      {/* ACTIVE ITEM & AUDIO STATUS TICKER */}
-      <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-slate-950/80 border border-slate-800/80 rounded-xl text-xs">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="font-mono text-[10px] uppercase font-bold text-slate-400 bg-slate-800 px-2 py-0.5 rounded">
-            Now Playing:
+        {/* Seek bar */}
+        <div className="flex-1 min-w-0 flex items-center gap-3">
+          <span className="hidden sm:block text-[11px] font-mono tabular-nums text-slate-400 w-10 text-right">
+            {formatMinSec(dragSeconds ?? currentPlayheadSeconds)}
           </span>
-          <span className="font-bold text-white">
-            SEG 0{activeSegmentItem?.segment.segmentIndex || 1}: {activeSegmentItem?.segment.title}
-          </span>
-          {activeFlattenedItem && activeFlattenedItem.itemTitle && (
-            <span className="text-slate-300 font-medium bg-slate-900 border border-slate-700 px-2 py-0.5 rounded text-[11px]">
-              ▶ {activeFlattenedItem.itemTitle} {activeFlattenedItem.itemSubtitle ? `(${activeFlattenedItem.itemSubtitle})` : ""}
-            </span>
-          )}
-          <span className="text-slate-400 font-mono text-[11px]">
-            ({formatMinSec(currentPlayheadSeconds)} of {formatMinSec(totalSeconds)})
-          </span>
-
-          {/* Live Audio Status Badge */}
-          {isPlaying && (
-            <>
-              {isVoiceSpeaking ? (
-                <span className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-300 bg-emerald-950/80 border border-emerald-700 px-2 py-0.5 rounded-md animate-pulse">
-                  <Mic className="w-3 h-3 text-emerald-400" />
-                  Voice Active (RJ Speech)
-                </span>
-              ) : isMusicPlaying ? (
-                <span className="inline-flex items-center gap-1 font-mono text-[10px] text-indigo-300 bg-indigo-950/80 border border-indigo-700 px-2 py-0.5 rounded-md animate-pulse">
-                  <Music className="w-3 h-3 text-indigo-400" />
-                  Playing Track: {currentActiveTrackName}
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 font-mono text-[10px] text-amber-300 bg-amber-950/80 border border-amber-700 px-2 py-0.5 rounded-md animate-pulse">
-                  <Volume2 className="w-3 h-3 text-amber-400" />
-                  Playing Commercial Ad Spot
-                </span>
-              )}
-            </>
-          )}
-        </div>
-
-        {/* Uplift Pre-conversion Status Chip */}
-        <div className="flex items-center gap-2">
-          {isNextUpliftConverted ? (
-            <span className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-400 bg-emerald-950/60 border border-emerald-800/60 px-2 py-0.5 rounded-md">
-              <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-              Seg 03 voice buffered & ready
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 font-mono text-[10px] text-purple-400 bg-purple-950/60 border border-purple-800/60 px-2 py-0.5 rounded-md">
-              <Sparkles className="w-3 h-3 text-purple-400 animate-spin" />
-              Pre-loading Seg 03 voice…
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* CONTINUOUS SEEK BAR — one track for the whole block; segment navigation lives in the cards below */}
-      <div className="space-y-1.5">
+          <div className="flex-1 min-w-0">
         <div
           ref={timelineBarRef}
           role="slider"
@@ -723,55 +597,33 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
           )}
         </div>
 
-        <div className="flex justify-between text-[11px] font-mono text-slate-400 px-0.5">
-          <span className="text-white">{formatMinSec(dragSeconds ?? currentPlayheadSeconds)}</span>
-          <span>{formatMinSec(totalSeconds)}</span>
+          </div>
+          <span className="hidden sm:block text-[11px] font-mono tabular-nums text-slate-500 w-10">{formatMinSec(totalSeconds)}</span>
         </div>
-      </div>
 
-      {/* Quick Segment Selector Cards with Instant Audio Seek */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-2 border-t border-slate-800/80">
-        {segmentTimeMap.map(({ segment, startSeconds, endSeconds }) => {
-          const isSelected = selectedSegmentId === segment.id;
-          const isLive = activeSegmentItem?.segment.id === segment.id && isPlaying;
-
-          return (
+        {/* Secondary actions */}
+        <div className="hidden md:flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={handleResetTimeline}
+            className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
+            title="Back to start"
+            aria-label="Back to start"
+          >
+            <RotateCcw className="w-4 h-4" />
+          </button>
+          {onAutoFitBlockLengths && (
             <button
-              key={segment.id}
-              id={`quick-seg-btn-${segment.segmentIndex}`}
-              onClick={() => {
-                onSelectSegment(segment.id);
-                // Seek audio immediately to the beginning of this segment and start playing
-                seekAndPlayFromTimestamp(startSeconds, true);
-              }}
-              className={`p-2.5 rounded-xl border text-left transition-all duration-150 flex flex-col justify-between ${
-                isLive
-                  ? "bg-blue-950/60 border-blue-500 ring-2 ring-blue-400 shadow-lg"
-                  : isSelected
-                  ? "bg-slate-800/90 border-slate-600 ring-1 ring-slate-500"
-                  : "bg-slate-900/60 border-slate-800 hover:bg-slate-800/40 text-slate-400"
-              }`}
+              type="button"
+              onClick={onAutoFitBlockLengths}
+              className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
+              title="Fit segment lengths to the real audio"
+              aria-label="Fit segment lengths to the real audio"
             >
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-[10px] font-bold font-mono text-blue-400">
-                  SEG 0{segment.segmentIndex}
-                </span>
-                {isLive && (
-                  <span className="text-[9px] font-mono font-bold text-red-400 animate-pulse bg-red-950/80 px-1 py-0.2 rounded border border-red-800/60">
-                    LIVE
-                  </span>
-                )}
-              </div>
-              <div className="text-xs font-semibold text-slate-200 truncate">
-                {segment.title}
-              </div>
-              <div className="text-[10px] font-mono text-slate-500 flex items-center justify-between mt-1">
-                <span>{formatMinSec(startSeconds)}</span>
-                <span className="font-semibold text-slate-400">{formatMinSec(segment.durationSeconds)}</span>
-              </div>
+              <Wand2 className="w-4 h-4" />
             </button>
-          );
-        })}
+          )}
+        </div>
       </div>
     </div>
   );

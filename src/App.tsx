@@ -473,63 +473,36 @@ export function App() {
     });
   };
 
+  const formatLength = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.round(secs % 60)).padStart(2, "0")}`;
+  const voiceMismatch =
+    rundown?.host && !isLoading && (rundown.host.name !== selectedHost.name || rundown.host.gender !== selectedHost.gender);
+
   return (
     <div id="ai-radio-jockey-app" className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-cyan-500/30 selection:text-white">
-      {/* Studio Header */}
       <Header
         onAir={onAir}
         setOnAir={setOnAir}
         stationName={rundown?.stationConfig?.stationName || "FM 100 Pakistan"}
-        frequency={rundown?.stationConfig?.frequencyOrTagline || "Live Feed"}
-        totalDurationSeconds={rundown?.totalDurationSeconds || 900}
+        frequency={rundown?.stationConfig?.frequencyOrTagline || ""}
+        totalDurationSeconds={rundown?.totalDurationSeconds}
       />
 
-      {/* Main Studio Workstation */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
-        {/* Error notification banner if any (HIGH VISIBILITY RED) */}
+      {/* Bottom padding leaves room for the sticky player */}
+      <main className={`flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-6 space-y-6 ${rundown ? "pb-32" : "pb-10"}`}>
         {error && (
-          <div 
-            id="uplift-error-alert" 
-            role="alert"
-            className="bg-red-950/90 border-2 border-red-500 text-red-100 px-5 py-4 rounded-xl flex items-start justify-between gap-4 text-sm shadow-2xl shadow-red-950/70 animate-in fade-in slide-in-from-top-2"
-          >
-            <div className="flex items-start gap-3.5">
-              <div className="p-2 rounded-lg bg-red-900/80 border border-red-500 text-red-200 shrink-0 mt-0.5">
-                <AlertCircle className="w-5 h-5 text-red-300" />
-              </div>
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="bg-red-500 text-black font-black text-[10px] px-2 py-0.5 rounded tracking-wider uppercase">
-                    ERROR
-                  </span>
-                  <span className="font-bold text-red-300 text-xs tracking-wider uppercase">
-                    Text-to-Speech
-                  </span>
-                </div>
-                <div className="text-red-100 text-sm font-semibold leading-relaxed select-text font-mono">
-                  {error}
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setError(null)}
-              className="text-red-400 hover:text-white p-1 rounded-lg hover:bg-red-900/60 transition shrink-0"
-              title="Dismiss error"
-            >
-              <X className="w-5 h-5" />
+          <div id="uplift-error-alert" role="alert" className="flex items-start justify-between gap-3 px-4 py-3 rounded-xl border border-red-900/70 bg-red-950/50 text-sm text-red-200">
+            <span className="flex items-start gap-2.5 min-w-0">
+              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-red-400" />
+              <span className="break-words"><span className="font-medium text-red-100">Voice unavailable.</span> {error}</span>
+            </span>
+            <button type="button" onClick={() => setError(null)} aria-label="Dismiss" className="shrink-0 p-0.5 rounded text-red-300 hover:text-white">
+              <X className="w-4 h-4" />
             </button>
           </div>
         )}
 
-        {/* Section 1: Producer Parameter Control Deck */}
-        <ProducerDashboard
-          onGenerate={handleGenerate}
-          isLoading={isLoading}
-          initialConfig={rundown?.stationConfig}
-        />
+        <ProducerDashboard onGenerate={handleGenerate} isLoading={isLoading} initialConfig={rundown?.stationConfig} />
 
-        {/* Live view of the Program Director agent's tool calls */}
         <AgentTracePanel
           steps={agentSteps}
           isRunning={isLoading}
@@ -539,67 +512,42 @@ export function App() {
         />
 
         {rundown && (
-          <div className="space-y-6">
-            {/* Producer Summary Callout */}
-            <div className="bg-slate-900/70 border border-slate-800/90 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-300">
-              <div className="flex items-start sm:items-center gap-2.5">
-                <Info className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5 sm:mt-0" />
-                <div>
-                  <strong className="text-white">Producer Summary:</strong> {rundown.producerSummary}
-                </div>
+          <section aria-labelledby="show-heading" className="space-y-4">
+            {/* Show header */}
+            <div className="space-y-3">
+              <div>
+                <p className="text-xs text-slate-400">
+                  {rundown.stationConfig.stationName} · {rundown.stationConfig.city}
+                </p>
+                <h2 id="show-heading" className="text-xl font-semibold text-white mt-0.5">{rundown.blockTitle}</h2>
+                <p className="text-sm text-slate-400 mt-1.5 max-w-3xl leading-relaxed">{rundown.producerSummary}</p>
               </div>
-              <div className="flex items-center gap-2 shrink-0 font-mono text-[11px] text-slate-400">
-                <span>Block ID: {rundown.id}</span>
-                <span>•</span>
-                <span className="text-emerald-400 font-bold">5 of 5 Segments Structured</span>
-              </div>
-            </div>
-
-            {/* Section 2: Show Segments */}
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-cyan-400" />
-                  <h3 className="text-sm font-bold text-white uppercase tracking-wider">
-                    Show Segments
-                  </h3>
-                </div>
-                <div className="text-xs font-mono text-slate-400">
-                  Exact Order: Station ID → Music → Banter → Commercials → Outro
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                {rundown.segments.map((segment: RundownSegment) => (
-                  <SegmentCard
-                    key={segment.id}
-                    segment={segment}
-                    stationConfig={rundown.stationConfig}
-                    isSelected={selectedSegmentId === segment.id}
-                    isPlaying={activePlayingSegmentId === segment.id}
-                    onPlaySpeech={handlePlaySpeech}
-                    onStopSpeech={handleStopSpeech}
-                    onUpdateScript={handleUpdateScript}
-                    onUpdateMusicTracks={handleUpdateMusicTracks}
-                    onUpdateCommercialAds={handleUpdateCommercialAds}
-                    onPrefetchNextBlock={handlePrefetchNextBlock}
-                    isNextUpliftConverted={isNextUpliftConverted}
-                  />
+              <dl className="flex flex-wrap gap-2 text-xs">
+                {[
+                  ["Length", formatLength(rundown.totalDurationSeconds)],
+                  ["Host", rundown.host?.name ?? rundown.stationConfig.rjPersona.split(" - ")[0]],
+                  ["Segments", String(rundown.segments.length)],
+                  ...(rundown.stationConfig.currentWeather ? [["Weather", rundown.stationConfig.currentWeather.split(" (")[0]]] : []),
+                ].map(([k, v]) => (
+                  <div key={k} className="flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-800 bg-slate-900/60">
+                    <dt className="text-slate-500">{k}</dt>
+                    <dd className="text-slate-200 font-medium">{v}</dd>
+                  </div>
                 ))}
-              </div>
+              </dl>
             </div>
 
-            {/* Voice/script mismatch: the selected RJ voice differs from the host the script was written for */}
-            {rundown.host && !isLoading && (rundown.host.name !== selectedHost.name || rundown.host.gender !== selectedHost.gender) && (
-              <div role="status" className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border border-amber-700/60 bg-amber-950/40 text-xs text-amber-100">
+            {/* Voice/script mismatch: the selected voice differs from the host the script was written for */}
+            {voiceMismatch && rundown.host && (
+              <div role="status" className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border border-amber-800/60 bg-amber-950/30 text-sm text-amber-100">
                 <span>
-                  This script was written for <strong>{rundown.host.name}</strong> ({rundown.host.gender}), but the selected voice is{" "}
-                  <strong>{selectedHost.name}</strong> ({selectedHost.gender}). Regenerate so the name and Urdu grammar match the voice.
+                  Written for <strong>{rundown.host.name}</strong>, but <strong>{selectedHost.name}</strong> is selected. Regenerate so the
+                  name and Urdu grammar match the voice.
                 </span>
                 <button
                   type="button"
                   onClick={() => lastPayloadRef.current && handleGenerate(lastPayloadRef.current)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-bold transition"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-semibold transition"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   Regenerate for {selectedHost.name}
@@ -607,28 +555,45 @@ export function App() {
               </div>
             )}
 
-            {/* Section 3: Visual Timeline Master Continuous Player (PREVIEW PLAYER ONLY - NO AUTO SCROLLING) */}
-            <VisualTimeline
-              rundown={rundown}
-              selectedSegmentId={selectedSegmentId}
-              onSelectSegment={(id) => {
-                setSelectedSegmentId(id);
-                // Preview player only: DO NOT scroll up to the block card
-              }}
-              activePlayingSegmentId={activePlayingSegmentId}
-              setActivePlayingSegmentId={setActivePlayingSegmentId}
-              onPrefetchNextBlock={handlePrefetchNextBlock}
-              isNextUpliftConverted={isNextUpliftConverted}
-              onAutoFitBlockLengths={handleAutoFitBlockLengths}
-            />
-          </div>
+            <div className="space-y-3">
+              {rundown.segments.map((segment: RundownSegment) => (
+                <SegmentCard
+                  key={segment.id}
+                  segment={segment}
+                  stationConfig={rundown.stationConfig}
+                  isSelected={selectedSegmentId === segment.id}
+                  isPlaying={activePlayingSegmentId === segment.id}
+                  onPlaySpeech={handlePlaySpeech}
+                  onStopSpeech={handleStopSpeech}
+                  onUpdateScript={handleUpdateScript}
+                  onUpdateMusicTracks={handleUpdateMusicTracks}
+                  onUpdateCommercialAds={handleUpdateCommercialAds}
+                  onPrefetchNextBlock={handlePrefetchNextBlock}
+                  isNextUpliftConverted={isNextUpliftConverted}
+                />
+              ))}
+            </div>
+          </section>
         )}
       </main>
 
-      {/* Studio Footer */}
-      <footer className="border-t border-slate-900 bg-slate-950 px-4 py-6 text-center text-xs font-mono text-slate-400">
-        <p>Awaaz Agent • AI program director for Pakistani FM radio • Built with Gemini</p>
+      <footer className={`border-t border-slate-900 px-4 py-6 text-center text-xs text-slate-500 ${rundown ? "mb-20" : ""}`}>
+        Awaaz Agent · AI program director for Pakistani FM radio · Built with Gemini
       </footer>
+
+      {/* Sticky show player */}
+      {rundown && (
+        <VisualTimeline
+          rundown={rundown}
+          selectedSegmentId={selectedSegmentId}
+          onSelectSegment={id => setSelectedSegmentId(id)}
+          activePlayingSegmentId={activePlayingSegmentId}
+          setActivePlayingSegmentId={setActivePlayingSegmentId}
+          onPrefetchNextBlock={handlePrefetchNextBlock}
+          isNextUpliftConverted={isNextUpliftConverted}
+          onAutoFitBlockLengths={handleAutoFitBlockLengths}
+        />
+      )}
     </div>
   );
 }

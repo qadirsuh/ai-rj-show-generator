@@ -301,35 +301,35 @@ export const SegmentCard: React.FC<SegmentCardProps> = ({
         return {
           badgeBg: "bg-blue-600/20 border-blue-500/40 text-blue-400",
           titleColor: "text-blue-400",
-          typeLabel: "Type: Voice / Sweeper",
+          typeLabel: "Station ID & weather",
           accentColor: "blue"
         };
       case "MUSIC_TRANSITION":
         return {
           badgeBg: "bg-indigo-600/20 border-indigo-500/40 text-indigo-400",
           titleColor: "text-indigo-400",
-          typeLabel: "Type: Dual Hit Segue",
+          typeLabel: "Music",
           accentColor: "indigo"
         };
       case "RJ_BANTER":
         return {
           badgeBg: "bg-purple-600/20 border-purple-500/40 text-purple-400",
           titleColor: "text-purple-400",
-          typeLabel: "Type: Voice / Interactive Banter",
+          typeLabel: "RJ talk",
           accentColor: "purple"
         };
       case "COMMERCIAL_BREAK":
         return {
           badgeBg: "bg-amber-600/20 border-amber-500/40 text-amber-400",
           titleColor: "text-amber-400",
-          typeLabel: "Type: Commercial Cluster",
+          typeLabel: "Ad break",
           accentColor: "amber"
         };
       case "SONG_OUTRO":
         return {
           badgeBg: "bg-emerald-600/20 border-emerald-500/40 text-emerald-400",
           titleColor: "text-emerald-400",
-          typeLabel: "Type: Voice / Station Close",
+          typeLabel: "Outro",
           accentColor: "emerald"
         };
       default:
@@ -382,43 +382,27 @@ export const SegmentCard: React.FC<SegmentCardProps> = ({
   return (
     <div
       id={`segment-card-${segment.segmentIndex}`}
-      className={`rounded-2xl border transition-all duration-200 overflow-hidden shadow-xl ${
-        isSelected
-          ? "border-blue-500 bg-slate-900/90 ring-2 ring-blue-500/20"
-          : "border-slate-800 bg-slate-950/70 hover:border-slate-700"
+      className={`rounded-2xl border transition-colors duration-200 overflow-hidden ${
+        isPlaying
+          ? "border-blue-500/60 bg-slate-900/80"
+          : "border-slate-800 bg-slate-900/40 hover:border-slate-700"
       }`}
     >
       {/* Segment Header */}
-      <div className="p-4 sm:p-5 border-b border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-start sm:items-center gap-3">
-          {/* Segment Number Badge */}
-          <div className="flex items-center justify-center w-8 h-8 rounded-xl font-mono font-bold text-xs bg-slate-800 border border-slate-700 text-slate-200 shrink-0">
-            0{segment.segmentIndex}
+      <div className="px-4 sm:px-5 pt-4 sm:pt-5 pb-3 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-xs">
+            <span className={`font-medium ${theme.titleColor}`}>{theme.typeLabel}</span>
+            <span className="text-slate-600">·</span>
+            <span className="tabular-nums text-slate-500">
+              {segment.startTimeFormatted}–{segment.endTimeFormatted} · {formatDuration(segment.durationSeconds)}
+            </span>
           </div>
-
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="font-bold text-white text-base flex items-center gap-2">
-                <span>{segment.title}</span>
-              </h3>
-              <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${theme.badgeBg}`}>
-                {theme.typeLabel}
-              </span>
-            </div>
-            <p className="text-xs text-slate-400 mt-0.5 font-medium">{segment.subtitle}</p>
-          </div>
+          <h3 className="mt-1 text-base font-semibold text-white leading-snug">{segment.title}</h3>
+          {segment.subtitle && <p className="text-sm text-slate-400 mt-0.5">{segment.subtitle}</p>}
         </div>
 
-        {/* Time Stamp & Duration */}
-        <div className="flex items-center gap-3 self-end sm:self-center font-mono">
-          <div className="flex items-center gap-1.5 text-xs text-slate-300 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl">
-            <Clock className="w-3.5 h-3.5 text-blue-400" />
-            <span className="text-blue-300 font-bold">
-              {segment.startTimeFormatted} - {segment.endTimeFormatted}
-            </span>
-            <span className="text-slate-500">•</span>
-            <span className="text-slate-400 font-semibold">{formatDuration(segment.durationSeconds)}</span>
-          </div>
+        <div className="flex items-center gap-2 shrink-0">
 
           {/* Voice Track Playback / Stop Button */}
           {segment.spokenScript && (
@@ -433,21 +417,21 @@ export const SegmentCard: React.FC<SegmentCardProps> = ({
                   onPlaySpeech(segment.id, segment.spokenScript || "");
                 }
               }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition shadow-lg ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition ${
                 isPlaying
-                  ? "bg-rose-600 hover:bg-rose-700 text-white animate-pulse"
-                  : "bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white hover:scale-105"
+                  ? "bg-blue-600 text-white"
+                  : "bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700"
               }`}
             >
               {isPlaying ? (
                 <>
                   <Square className="w-3.5 h-3.5 fill-current" />
-                  <span>Stop Voice</span>
+                  <span>Stop</span>
                 </>
               ) : (
                 <>
                   <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>Play Urdu AI Voice</span>
+                  <span>Play</span>
                 </>
               )}
             </button>
@@ -456,17 +440,12 @@ export const SegmentCard: React.FC<SegmentCardProps> = ({
       </div>
 
       {/* Segment Body Details */}
-      <div className="p-4 sm:p-5 space-y-4">
+      <div className="px-4 sm:px-5 pb-4 sm:pb-5 space-y-4">
         {/* SPOKEN VOICE SCRIPT SECTION */}
         {segment.spokenScript && (
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Mic className="w-4 h-4 text-emerald-400" />
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                  On-Air Spoken Urdu & English Script
-                </span>
-              </div>
+              <span className="text-xs font-medium text-slate-400">Script</span>
 
               <button
                 type="button"
@@ -483,12 +462,12 @@ export const SegmentCard: React.FC<SegmentCardProps> = ({
                 {isEditing ? (
                   <>
                     <Check className="w-3.5 h-3.5 text-emerald-400" />
-                    <span className="text-emerald-400 font-bold">Save Script</span>
+                    <span className="text-emerald-400 font-medium">Save</span>
                   </>
                 ) : (
                   <>
                     <Edit3 className="w-3.5 h-3.5" />
-                    <span>Edit Script</span>
+                    <span>Edit</span>
                   </>
                 )}
               </button>
@@ -496,34 +475,16 @@ export const SegmentCard: React.FC<SegmentCardProps> = ({
 
             {/* Uplift AI Error Alert (RED) */}
             {upliftError && (
-              <div 
+              <div
                 id={`uplift-error-seg-${segment.segmentIndex}`}
                 role="alert"
-                className="p-3.5 bg-red-950/90 border-2 border-red-500 rounded-xl text-xs text-red-100 flex items-start justify-between gap-3 shadow-lg shadow-red-950/60 animate-in fade-in"
+                className="flex items-start justify-between gap-3 px-3 py-2 rounded-lg border border-red-900/70 bg-red-950/50 text-xs text-red-200"
               >
-                <div className="flex items-start gap-2.5">
-                  <div className="p-1 rounded bg-red-900 border border-red-500 text-red-200 shrink-0 mt-0.5">
-                    <AlertCircle className="w-4 h-4 text-red-300" />
-                  </div>
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      <span className="bg-red-500 text-black font-black text-[9px] px-1.5 py-0.2 rounded uppercase">
-                        UPLIFT ERROR
-                      </span>
-                      <span className="font-bold text-red-300 text-xs uppercase tracking-wider">
-                        Synthesis Failed
-                      </span>
-                    </div>
-                    <p className="font-mono text-red-100 text-xs leading-relaxed select-text pt-0.5">
-                      {upliftError}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setUpliftError(null)}
-                  className="text-red-400 hover:text-white text-xs px-2 py-1 rounded hover:bg-red-900/60 transition shrink-0"
-                >
+                <span className="flex items-start gap-2 min-w-0">
+                  <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-red-400" />
+                  <span className="break-words">Couldn't voice this segment: {upliftError}</span>
+                </span>
+                <button type="button" onClick={() => setUpliftError(null)} className="shrink-0 text-red-300 hover:text-white">
                   Dismiss
                 </button>
               </div>
@@ -537,7 +498,7 @@ export const SegmentCard: React.FC<SegmentCardProps> = ({
                 className="w-full bg-slate-900 border border-slate-700 rounded-xl p-3 text-sm text-slate-100 font-sans leading-relaxed focus:outline-none focus:border-blue-500 select-text"
               />
             ) : (
-              <div className="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3.5 sm:p-4 space-y-2 select-text">
+              <div className="bg-slate-950/50 border border-slate-800/80 rounded-xl px-4 py-3 sm:px-5 sm:py-4 space-y-3 select-text">
                 {segment.spokenScript.split("\n").map((line, idx) => {
                   const trimmed = line.trim();
                   if (!trimmed) return null;
@@ -550,10 +511,10 @@ export const SegmentCard: React.FC<SegmentCardProps> = ({
                     return (
                       <div
                         key={idx}
-                        className="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold text-purple-400 bg-purple-950/40 border border-purple-800/50 px-2.5 py-0.5 rounded-md mr-2"
+                        className="inline-flex items-center gap-1.5 text-[11px] text-slate-500"
                       >
-                        <Sliders className="w-3 h-3 text-purple-400" />
-                        <span>{trimmed}</span>
+                        <Sliders className="w-3 h-3" />
+                        <span>{trimmed.replace(/^\[(Audio )?Bed:\s*/i, "Music bed: ").replace(/\]$/, "")}</span>
                       </div>
                     );
                   }
@@ -561,13 +522,13 @@ export const SegmentCard: React.FC<SegmentCardProps> = ({
                     const cleanRoman = trimmed.replace(/\[Roman Urdu:\s*"?|"?\]/gi, '').replace(/\[SFX:[^\]]*\]/gi, '').trim();
                     if (!cleanRoman) return null;
                     return (
-                      <div
-                        key={idx}
-                        className="p-2 rounded-lg bg-slate-900/60 border border-slate-800 text-xs font-mono text-slate-300 leading-relaxed"
-                      >
-                        <span className="text-emerald-400 font-bold mr-1.5">[Roman Urdu]:</span>
-                        <span>{cleanRoman}</span>
-                      </div>
+                      <details key={idx} className="group text-xs">
+                        <summary className="cursor-pointer list-none text-slate-500 hover:text-slate-300 select-none">
+                          <span className="group-open:hidden">Show Roman Urdu</span>
+                          <span className="hidden group-open:inline">Hide Roman Urdu</span>
+                        </summary>
+                        <p className="mt-2 text-slate-400 leading-relaxed">{cleanRoman}</p>
+                      </details>
                     );
                   }
                   
@@ -581,13 +542,14 @@ export const SegmentCard: React.FC<SegmentCardProps> = ({
                     <p 
                       key={idx} 
                       dir={hasUrdu ? "rtl" : "ltr"}
-                      className={`text-sm leading-relaxed select-text ${
-                        hasUrdu 
-                          ? "text-emerald-100 font-medium text-right text-base leading-loose" 
-                          : "text-slate-300 italic"
+                      lang={hasUrdu ? "ur" : undefined}
+                      className={`select-text ${
+                        hasUrdu
+                          ? "font-urdu text-slate-100 text-right text-[17px] leading-[2.3]"
+                          : "text-sm text-slate-300 leading-relaxed"
                       }`}
                     >
-                      {cleanedText.startsWith('"') ? cleanedText : `"${cleanedText.replace(/^"|"$/g, '')}"`}
+                      {cleanedText.replace(/^"|"$/g, "")}
                     </p>
                   );
                 })}
@@ -596,8 +558,8 @@ export const SegmentCard: React.FC<SegmentCardProps> = ({
 
             {/* Delivery cue tag */}
             {segment.hostNotes && (
-              <div className="pt-1 text-[11px] font-mono text-slate-400 flex items-center gap-1.5">
-                <span className="text-blue-400 font-semibold">CUE:</span>
+              <div className="text-xs text-slate-500 flex items-start gap-1.5">
+                <span className="text-slate-400">Delivery:</span>
                 <span>{segment.hostNotes}</span>
               </div>
             )}
@@ -608,49 +570,24 @@ export const SegmentCard: React.FC<SegmentCardProps> = ({
         {segment.segmentType === "MUSIC_TRANSITION" && (
           <div className="space-y-4">
             {/* Top Toolbar: Pre-conversion alert + Add Song buttons */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 bg-indigo-950/30 border border-indigo-900/40 rounded-xl">
-              <div className="flex items-center gap-2">
-                <Music className="w-4 h-4 text-indigo-400 shrink-0" />
-                <div>
-                  <span className="text-xs font-bold text-indigo-300">
-                    Interactive Music Rotation ({segment.musicTracks?.length || 0} Songs)
-                  </span>
-                  <p className="text-[10px] text-slate-400">
-                    Add or remove tracks from the Urdu/Pakistani Hit library.
-                  </p>
-                </div>
-              </div>
-
-              {/* Background Uplift TTS pre-conversion status indicator */}
-              <div className="flex items-center gap-2">
-                {isNextUpliftConverted ? (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono bg-emerald-950/80 border border-emerald-700/60 text-emerald-300 px-2 py-0.5 rounded-md">
-                    <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                    Uplift AI Seg 03 Ready
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono bg-purple-950/80 border border-purple-700/60 text-purple-300 px-2 py-0.5 rounded-md">
-                    <Sparkles className="w-3 h-3 text-purple-400 animate-spin" />
-                    Auto-Prefetching Seg 03 TTS...
-                  </span>
-                )}
-
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-400">Songs · {segment.musicTracks?.length || 0}</span>
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() => setShowLibraryModal(true)}
-                  className="flex items-center gap-1 px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold shadow transition"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition"
                 >
                   <ListPlus className="w-3.5 h-3.5" />
-                  <span>Add from Library</span>
+                  Add song
                 </button>
-
                 <button
                   type="button"
                   onClick={() => setShowCustomTrackModal(true)}
-                  className="flex items-center gap-1 px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-semibold border border-slate-700 transition"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Custom Track</span>
+                  Custom
                 </button>
               </div>
             </div>
@@ -661,22 +598,22 @@ export const SegmentCard: React.FC<SegmentCardProps> = ({
                 segment.musicTracks.map((track, idx) => (
                   <div
                     key={idx}
-                    className={`flex flex-col sm:flex-row sm:items-center justify-between p-3 rounded-xl border transition-all ${
+                    className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl border transition-colors ${
                       playingTrackIndex === idx
-                        ? "bg-indigo-950/60 border-indigo-500 shadow-md ring-1 ring-indigo-400"
-                        : "bg-slate-900/80 border-slate-800 hover:border-slate-700"
+                        ? "bg-indigo-950/40 border-indigo-500/60"
+                        : "bg-slate-950/40 border-slate-800 hover:border-slate-700"
                     }`}
                   >
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
                       <button
                         type="button"
                         onClick={() => handlePlayMusicPreview(idx, track)}
-                        className={`w-7 h-7 rounded-lg flex items-center justify-center transition shadow ${
+                        aria-label={playingTrackIndex === idx ? `Stop ${track.title}` : `Play ${track.title}`}
+                        className={`w-8 h-8 shrink-0 rounded-full flex items-center justify-center transition ${
                           playingTrackIndex === idx
-                            ? "bg-red-500 text-white animate-pulse"
-                            : "bg-indigo-600/30 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/40"
+                            ? "bg-indigo-500 text-white"
+                            : "bg-slate-800 hover:bg-slate-700 text-slate-200"
                         }`}
-                        title="Preview music beat & prefetch next Uplift block"
                       >
                         {playingTrackIndex === idx ? (
                           <Square className="w-3.5 h-3.5 fill-current" />
@@ -685,37 +622,25 @@ export const SegmentCard: React.FC<SegmentCardProps> = ({
                         )}
                       </button>
 
-                      <div>
-                        <p className="text-sm text-slate-100 font-semibold flex items-center gap-2">
-                          <span>{track.title}</span>
-                          <span className="text-xs text-slate-400 font-normal">— {track.artist}</span>
-                          {track.genre && (
-                            <span className="text-[9px] font-mono bg-slate-800 text-slate-400 px-1.5 py-0.2 rounded border border-slate-700">
-                              {track.genre}
-                            </span>
-                          )}
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-slate-100 truncate">{track.title}</p>
+                        <p className="text-xs text-slate-500 truncate">
+                          {track.artist}
+                          {track.genre ? ` · ${track.genre}` : ""}
                         </p>
-                        {track.transitionType && (
-                          <p className="text-[10px] text-slate-500 font-mono mt-0.5">
-                            Segue: {track.transitionType}
-                          </p>
-                        )}
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3 font-mono text-xs text-slate-400 self-end sm:self-center mt-2 sm:mt-0">
-                      <span className="text-slate-300 font-semibold">{formatDuration(resolveRealTrackDuration(track.audioUrl || track.title, track.durationSeconds || 180))}</span>
-                      <span className="text-slate-600">|</span>
-                      <span className="text-indigo-400">{track.bpm || 120} BPM</span>
-                      <span className="text-slate-600">|</span>
-                      <span className="text-slate-500">Ramp :{track.introRampSeconds || 10}s</span>
+                    <div className="flex items-center gap-2 shrink-0 text-xs text-slate-500 tabular-nums">
+                      <span>{formatDuration(resolveRealTrackDuration(track.audioUrl || track.title, track.durationSeconds || 180))}</span>
 
                       {/* Delete Track Button */}
                       <button
                         type="button"
                         onClick={() => handleRemoveTrack(idx)}
-                        className="p-1 rounded hover:bg-red-950/60 text-slate-500 hover:text-red-400 border border-transparent hover:border-red-800/60 transition ml-2"
-                        title="Remove track from block"
+                        className="p-1.5 rounded-lg text-slate-600 hover:text-red-400 hover:bg-red-950/40 transition"
+                        title="Remove song"
+                        aria-label={`Remove ${track.title}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -724,16 +649,15 @@ export const SegmentCard: React.FC<SegmentCardProps> = ({
                 ))
               ) : (
                 <div className="p-4 bg-slate-900/40 border border-dashed border-slate-800 rounded-xl text-center text-xs text-slate-500">
-                  No music tracks queued. Click "Add from Library" to pick Pakistani hits!
+                  No songs yet — add one from the library.
                 </div>
               )}
             </div>
 
             {segment.transitionDescription && (
-              <div className="text-xs font-mono text-slate-400 bg-slate-900/40 p-2.5 rounded-lg border border-slate-800 flex items-center gap-2">
-                <Layers className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-                <span><strong className="text-slate-300">Station Mix Directive:</strong> {segment.transitionDescription}</span>
-              </div>
+              <p className="text-xs text-slate-500 leading-relaxed">
+                <span className="text-slate-400">Transition:</span> {segment.transitionDescription}
+              </p>
             )}
           </div>
         )}
@@ -742,36 +666,24 @@ export const SegmentCard: React.FC<SegmentCardProps> = ({
         {(segment.segmentType === "COMMERCIAL_BREAK" || (segment.commercialAds && segment.commercialAds.length > 0)) && (
           <div className="space-y-3">
             {/* Ad Break Top Toolbar */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 bg-amber-950/30 border border-amber-900/40 rounded-xl">
-              <div className="flex items-center gap-2">
-                <Megaphone className="w-4 h-4 text-amber-400 shrink-0" />
-                <div>
-                  <span className="text-xs font-bold text-amber-300">
-                    Commercial Ad Playlist ({segment.commercialAds?.length || 0} Ad Spots)
-                  </span>
-                  <p className="text-[10px] text-slate-400">
-                    Add or remove commercial audio spots from the Pakistani Brand Ad library.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-400">Sponsor spots · {segment.commercialAds?.length || 0}</span>
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() => setShowAdLibraryModal(true)}
-                  className="flex items-center gap-1 px-2.5 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-semibold shadow transition"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition"
                 >
                   <ListPlus className="w-3.5 h-3.5" />
-                  <span>Add from Library</span>
+                  Add spot
                 </button>
-
                 <button
                   type="button"
                   onClick={() => setShowCustomAdModal(true)}
-                  className="flex items-center gap-1 px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-semibold border border-slate-700 transition"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Custom Ad</span>
+                  Custom
                 </button>
               </div>
             </div>
@@ -786,22 +698,22 @@ export const SegmentCard: React.FC<SegmentCardProps> = ({
                   return (
                     <div
                       key={idx}
-                      className={`flex flex-col sm:flex-row sm:items-center justify-between p-3 rounded-xl border transition-all ${
+                      className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl border transition-colors ${
                         isAdPlaying
-                          ? "bg-amber-950/60 border-amber-500 shadow-md ring-1 ring-amber-400"
-                          : "bg-slate-900/80 border-slate-800 hover:border-slate-700"
+                          ? "bg-amber-950/30 border-amber-500/60"
+                          : "bg-slate-950/40 border-slate-800 hover:border-slate-700"
                       }`}
                     >
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
                         <button
                           type="button"
                           onClick={() => handlePlayAdPreview(idx, ad)}
-                          className={`w-7 h-7 rounded-lg flex items-center justify-center transition shadow ${
+                          aria-label={isAdPlaying ? `Stop ${ad.sponsor} spot` : `Play ${ad.sponsor} spot`}
+                          className={`w-8 h-8 shrink-0 rounded-full flex items-center justify-center transition ${
                             isAdPlaying
-                              ? "bg-red-500 text-white animate-pulse"
-                              : "bg-amber-600/30 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/40"
+                              ? "bg-amber-500 text-slate-950"
+                              : "bg-slate-800 hover:bg-slate-700 text-slate-200"
                           }`}
-                          title="Preview commercial ad audio spot"
                         >
                           {isAdPlaying ? (
                             <Square className="w-3.5 h-3.5 fill-current" />
@@ -810,36 +722,24 @@ export const SegmentCard: React.FC<SegmentCardProps> = ({
                           )}
                         </button>
 
-                        <div>
-                          <p className="text-sm text-slate-100 font-semibold flex items-center gap-2">
-                            <span>{ad.sponsor}</span>
-                            {fileName && (
-                              <span className="text-xs text-amber-400/90 font-mono font-normal">
-                                🎵 {fileName}
-                              </span>
-                            )}
-                          </p>
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-slate-100 truncate">{ad.sponsor}</p>
                           {ad.headline && (
-                            <p className="text-[11px] text-slate-400 line-clamp-1 mt-0.5">
-                              {ad.headline}
-                            </p>
+                            <p dir="auto" className="text-xs text-slate-500 truncate">{ad.headline}</p>
                           )}
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-3 font-mono text-xs text-slate-400 self-end sm:self-center mt-2 sm:mt-0">
-                        <span className="text-slate-300 font-semibold">{formatDuration(resolveRealAdDuration(ad.audioUrl || ad.sponsor, ad.durationSeconds || 30))}</span>
-                        <span className="text-slate-600">|</span>
-                        <span className="text-amber-400">Audio Spot</span>
-                        <span className="text-slate-600">|</span>
-                        <span className="text-slate-500">Spot 0{idx + 1}</span>
+                      <div className="flex items-center gap-2 shrink-0 text-xs text-slate-500 tabular-nums">
+                        <span>{formatDuration(resolveRealAdDuration(ad.audioUrl || ad.sponsor, ad.durationSeconds || 30))}</span>
 
                         {/* Delete Ad Button */}
                         <button
                           type="button"
                           onClick={() => handleRemoveAd(idx)}
-                          className="p-1 rounded hover:bg-red-950/60 text-slate-500 hover:text-red-400 border border-transparent hover:border-red-800/60 transition ml-2"
-                          title="Remove ad spot from block"
+                          className="p-1.5 rounded-lg text-slate-600 hover:text-red-400 hover:bg-red-950/40 transition"
+                          title="Remove spot"
+                          aria-label={`Remove ${ad.sponsor} spot`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -849,7 +749,7 @@ export const SegmentCard: React.FC<SegmentCardProps> = ({
                 })
               ) : (
                 <div className="p-4 bg-slate-900/40 border border-dashed border-slate-800 rounded-xl text-center text-xs text-slate-500">
-                  No commercial ad spots queued. Click "Add from Library" to pick brand spots!
+                  No sponsor spots yet — add one from the library.
                 </div>
               )}
             </div>

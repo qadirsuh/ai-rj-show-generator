@@ -42,12 +42,12 @@ export function AgentTracePanel({ steps, isRunning, thinkingTurn, startedAt, fal
     <section
       id="agent-trace-panel"
       aria-live="polite"
-      className="bg-slate-900/70 border border-slate-800/90 rounded-xl overflow-hidden"
+      className="bg-slate-900/60 border border-slate-800 rounded-2xl overflow-hidden"
     >
       <button
         type="button"
         onClick={() => setExpanded(e => !e)}
-        className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-800/40 transition"
+        className="w-full flex items-center justify-between gap-3 px-5 py-4 text-left hover:bg-slate-800/30 transition"
         aria-expanded={expanded}
       >
         <div className="flex items-center gap-2.5 min-w-0">
@@ -55,8 +55,8 @@ export function AgentTracePanel({ steps, isRunning, thinkingTurn, startedAt, fal
             <Bot className={`w-4 h-4 ${isRunning ? "text-cyan-300 animate-pulse" : "text-cyan-400"}`} />
           </div>
           <div className="min-w-0">
-            <h3 className="text-sm font-bold text-white uppercase tracking-wider">Program Director Agent</h3>
-            <p className="text-[11px] text-slate-400 font-mono truncate">
+            <h3 className="text-sm font-semibold text-white">Program Director agent</h3>
+            <p className="text-xs text-slate-400 truncate">
               {isRunning
                 ? `Working… ${steps.length} tool call${steps.length === 1 ? "" : "s"} so far`
                 : fallbackReason
@@ -70,7 +70,7 @@ export function AgentTracePanel({ steps, isRunning, thinkingTurn, startedAt, fal
       </button>
 
       {expanded && (
-        <ol className="px-4 pb-4 space-y-2">
+        <ol className="px-5 pb-5 space-y-2">
           {steps.map((step, i) => {
             const meta = TOOL_META[step.tool] ?? { label: step.tool, Icon: Wrench };
             const rejected = step.tool === "submit_rundown" && !step.ok;

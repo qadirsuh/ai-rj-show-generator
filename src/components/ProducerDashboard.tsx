@@ -1,287 +1,194 @@
 import React, { useState } from "react";
-import { 
-  Radio, 
-  MapPin, 
-  UserCheck, 
-  Flame, 
-  CloudSun, 
-  Music, 
-  Sparkles, 
-  Wand2, 
-  RefreshCw,
-  Sliders,
-  CheckCircle2,
-  ChevronDown
-} from "lucide-react";
+import { Wand2, Loader2, ChevronDown, CloudSun, Newspaper, Music, Megaphone, ShieldCheck, Mic } from "lucide-react";
 import { GenerateRequestPayload } from "../types";
+import { VoiceSelector } from "./VoiceSelector";
 
 interface ProducerDashboardProps {
   onGenerate: (payload: GenerateRequestPayload) => void;
   isLoading: boolean;
   initialConfig?: Partial<GenerateRequestPayload>;
-  isSidebarMode?: boolean;
 }
 
-const PERSONA_PRESETS = [
-  "Jax 'Midnight' Sterling - Smooth & Chill",
-  "Luna V - High Energy Tech MC",
-  "Hype & Energetic Morning Show Host",
-  "Witty & Sarcastic Rock DJ",
-  "Urban Beats & Culture Host"
-];
-
+// rjPersona is the show's name / vibe; the host's name and gender come from the selected voice.
 const PRESETS = [
   {
-    name: "FM 100 Karachi (Urdu)",
-    tag: "Urdu FM",
+    id: "karachi",
+    label: "FM 100 Karachi",
+    sub: "Pakistani pop & Coke Studio",
     stationName: "FM 100 Pakistan",
     city: "Karachi, Pakistan",
     frequencyOrTagline: "Pakistan's #1 Hit Radio (100.0 FM)",
-    rjPersona: "RJ Fareeha - Subha Bakhair Chai & Masti",
-    realTimeTopic: "Shahrah-e-Faisal traffic update & Burns Road Sunday Halwa Puri crowd",
-    currentWeather: "31°C, Warm sea breeze with bright sunshine",
-    musicGenre: "Pakistani Pop, Coke Studio & Classic Hits"
+    rjPersona: "Subha Bakhair — chai & masti morning show",
+    musicGenre: "Pakistani Pop, Coke Studio & Classic Hits",
   },
   {
-    name: "FM 101 Mast FM Lahore",
-    tag: "Urdu FM",
+    id: "lahore",
+    label: "FM 101 Lahore",
+    sub: "Urdu fusion & Punjabi pop",
     stationName: "FM 101 Mast FM",
     city: "Lahore, Pakistan",
-    frequencyOrTagline: "Lahore Lahore Hai - Non-Stop Music (101.0 FM)",
-    rjPersona: "RJ Fareeha & Ali - Dil Dil Lahore Masti",
-    realTimeTopic: "Gaddafi Stadium cricket match fever and MM Alam road evening food crowd",
-    currentWeather: "28°C, Pleasant evening breeze over Liberty Chowk",
-    musicGenre: "Urdu Fusion, Punjabi Pop & Coke Studio"
+    frequencyOrTagline: "Lahore Lahore Hai (101.0 FM)",
+    rjPersona: "Dil Dil Lahore — evening masti show",
+    musicGenre: "Urdu Fusion, Punjabi Pop & Coke Studio",
   },
   {
-    name: "FM 91 Islamabad (Indie Drive)",
-    tag: "Urdu FM",
+    id: "islamabad",
+    label: "FM 91 Islamabad",
+    sub: "Indie pop & acoustic",
     stationName: "FM 91 Islamabad",
-    city: "Islamabad / Rawalpindi",
+    city: "Islamabad, Pakistan",
     frequencyOrTagline: "The Voice of the Youth (91.0 FM)",
-    rjPersona: "RJ Fareeha - Margalla Sunset Vibes",
-    realTimeTopic: "Monal Margalla Hills hiking festival and fresh indie pop tracks",
-    currentWeather: "24°C, Crisp mountain air and starry night",
-    musicGenre: "Urdu Indie Pop, Acoustic & Lo-Fi Chill"
-  }
+    rjPersona: "Margalla Sunset Vibes — chill drive-time show",
+    musicGenre: "Urdu Indie Pop, Acoustic & Lo-Fi Chill",
+  },
 ];
 
-export const ProducerDashboard: React.FC<ProducerDashboardProps> = ({
-  onGenerate,
-  isLoading,
-  initialConfig,
-  isSidebarMode = false
-}) => {
-  const [stationName, setStationName] = useState(initialConfig?.stationName || "FM 100 Pakistan");
-  const [city, setCity] = useState(initialConfig?.city || "Karachi, Pakistan");
-  const [rjPersona, setRjPersona] = useState(initialConfig?.rjPersona || "RJ Fareeha - Subha Bakhair Chai & Masti");
-  const [realTimeTopic, setRealTimeTopic] = useState(
-    initialConfig?.realTimeTopic || "Shahrah-e-Faisal traffic update & Burns Road Sunday Halwa Puri crowd"
-  );
-  const [currentWeather, setCurrentWeather] = useState(
-    initialConfig?.currentWeather || "31°C, Warm sea breeze with bright sunshine"
-  );
-  const [musicGenre, setMusicGenre] = useState(initialConfig?.musicGenre || "Pakistani Pop, Coke Studio & Classic Hits");
-  const [frequencyOrTagline, setFrequencyOrTagline] = useState(
-    initialConfig?.frequencyOrTagline || "Pakistan's #1 Hit Radio (100.0 FM)"
-  );
+const AGENT_STEPS = [
+  { Icon: CloudSun, text: "Checks live weather" },
+  { Icon: Newspaper, text: "Finds today's local news" },
+  { Icon: Music, text: "Picks songs by rotation rules" },
+  { Icon: Megaphone, text: "Schedules booked sponsors" },
+  { Icon: Mic, text: "Writes the RJ script in Urdu" },
+  { Icon: ShieldCheck, text: "Checks it against station rules" },
+];
 
-  const [selectedPresetName, setSelectedPresetName] = useState<string>("FM 100 Karachi (Urdu)");
+const inputClass =
+  "w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/40 transition";
 
-  // Sync state if initialConfig updates from outside
-  React.useEffect(() => {
-    if (initialConfig?.stationName) setStationName(initialConfig.stationName);
-    if (initialConfig?.city) setCity(initialConfig.city);
-    if (initialConfig?.rjPersona) setRjPersona(initialConfig.rjPersona);
-    if (initialConfig?.realTimeTopic) setRealTimeTopic(initialConfig.realTimeTopic);
-    if (initialConfig?.currentWeather) setCurrentWeather(initialConfig.currentWeather);
-    if (initialConfig?.musicGenre) setMusicGenre(initialConfig.musicGenre);
-    if (initialConfig?.frequencyOrTagline) setFrequencyOrTagline(initialConfig.frequencyOrTagline);
-  }, [initialConfig]);
+function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <label className="block space-y-1.5">
+      <span className="flex items-baseline justify-between gap-2">
+        <span className="text-xs font-medium text-slate-300">{label}</span>
+        {hint && <span className="text-[11px] text-slate-500">{hint}</span>}
+      </span>
+      {children}
+    </label>
+  );
+}
 
-  const handleApplyPreset = (preset: typeof PRESETS[0]) => {
-    setSelectedPresetName(preset.name);
-    setStationName(preset.stationName);
-    setCity(preset.city);
-    setFrequencyOrTagline(preset.frequencyOrTagline);
-    setRjPersona(preset.rjPersona);
-    setRealTimeTopic(preset.realTimeTopic);
-    setCurrentWeather(preset.currentWeather);
-    setMusicGenre(preset.musicGenre);
+export const ProducerDashboard: React.FC<ProducerDashboardProps> = ({ onGenerate, isLoading, initialConfig }) => {
+  const [presetId, setPresetId] = useState<string>("karachi");
+  const base = PRESETS[0];
+  const [stationName, setStationName] = useState(initialConfig?.stationName || base.stationName);
+  const [city, setCity] = useState(initialConfig?.city || base.city);
+  const [frequencyOrTagline, setFrequencyOrTagline] = useState(initialConfig?.frequencyOrTagline || base.frequencyOrTagline);
+  const [rjPersona, setRjPersona] = useState(base.rjPersona);
+  const [musicGenre, setMusicGenre] = useState(base.musicGenre);
+  const [realTimeTopic, setRealTimeTopic] = useState("");
+  const [currentWeather, setCurrentWeather] = useState("");
+
+  const applyPreset = (p: typeof PRESETS[number]) => {
+    setPresetId(p.id);
+    setStationName(p.stationName);
+    setCity(p.city);
+    setFrequencyOrTagline(p.frequencyOrTagline);
+    setRjPersona(p.rjPersona);
+    setMusicGenre(p.musicGenre);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onGenerate({
-      stationName,
-      city,
-      rjPersona,
-      realTimeTopic,
-      currentWeather,
-      musicGenre,
-      frequencyOrTagline
-    });
+    onGenerate({ stationName, city, rjPersona, realTimeTopic, currentWeather, musicGenre, frequencyOrTagline });
   };
 
   return (
-    <div id="producer-control-deck" className="bg-[#0f1117] border border-slate-800 rounded-2xl p-5 lg:p-6 flex flex-col gap-5 shadow-2xl">
-      {/* Top Bar: Title + Preset Selector */}
-      <div className="flex flex-col gap-3 pb-4 border-b border-slate-800">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Sliders className="w-4 h-4 text-blue-400" />
-            <h2 className="text-sm font-bold uppercase tracking-wider text-white">Broadcast Parameters</h2>
-          </div>
-          <span className="text-[10px] font-mono text-slate-500">Agent-powered</span>
-        </div>
-
-        {/* Quick Station Presets */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full">
-          <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest whitespace-nowrap mr-1">
-            Presets:
-          </span>
-          {PRESETS.map((p) => {
-            const isSelected = selectedPresetName === p.name;
-            return (
-              <button
-                key={p.name}
-                type="button"
-                onClick={() => handleApplyPreset(p)}
-                className={`text-[11px] px-2.5 py-1 rounded-lg font-medium whitespace-nowrap transition border ${
-                  isSelected
-                    ? "bg-blue-600/20 text-blue-400 border-blue-500/50 shadow-[0_0_10px_rgba(59,130,246,0.2)]"
-                    : "bg-slate-900 text-slate-400 border-slate-800 hover:bg-slate-800 hover:text-slate-200"
-                }`}
-              >
-                {p.name}
-              </button>
-            );
-          })}
-        </div>
+    <section id="producer-control-deck" aria-labelledby="plan-heading" className="bg-slate-900/60 border border-slate-800 rounded-2xl p-5 sm:p-6 space-y-6">
+      <div className="space-y-1">
+        <h2 id="plan-heading" className="text-lg font-semibold text-white">Plan the next show</h2>
+        <p className="text-sm text-slate-400 max-w-2xl">
+          Pick a station and a host. The agent does the rest — live, end to end.
+        </p>
       </div>
 
-      {/* Input Form */}
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <div className={isSidebarMode ? "flex flex-col gap-3.5" : "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"}>
-          {/* Station Name */}
-          <div className="space-y-1">
-            <label className="text-[10px] uppercase tracking-widest text-slate-500 font-bold flex items-center justify-between">
-              <span>Station Name</span>
-            </label>
-            <input
-              id="input-station-name"
-              type="text"
-              required
-              value={stationName}
-              onChange={(e) => setStationName(e.target.value)}
-              placeholder="e.g. NEON WAVE 98.7"
-              className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-sm text-blue-400 font-medium focus:outline-none focus:border-blue-500 placeholder-slate-600 transition"
-            />
-          </div>
+      {/* What the agent will do */}
+      <ul className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-400">
+        {AGENT_STEPS.map(({ Icon, text }) => (
+          <li key={text} className="flex items-center gap-1.5">
+            <Icon className="w-3.5 h-3.5 text-cyan-400" />
+            {text}
+          </li>
+        ))}
+      </ul>
 
-          {/* Broadcast City */}
-          <div className="space-y-1">
-            <label className="text-[10px] uppercase tracking-widest text-slate-500 font-bold">
-              Broadcast City
-            </label>
-            <input
-              id="input-city"
-              type="text"
-              required
-              value={city}
-              onChange={(e) => setCity(e.target.value)}
-              placeholder="e.g. Seattle, WA"
-              className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500 placeholder-slate-600 transition"
-            />
-          </div>
+      {/* Station presets */}
+      <div role="radiogroup" aria-label="Station" className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        {PRESETS.map(p => {
+          const active = presetId === p.id;
+          return (
+            <button
+              key={p.id}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              onClick={() => applyPreset(p)}
+              className={`text-left rounded-xl border px-4 py-3 transition ${
+                active
+                  ? "border-blue-500/70 bg-blue-500/10 ring-1 ring-blue-500/40"
+                  : "border-slate-800 bg-slate-950/40 hover:border-slate-700 hover:bg-slate-900"
+              }`}
+            >
+              <div className={`text-sm font-semibold ${active ? "text-white" : "text-slate-200"}`}>{p.label}</div>
+              <div className="text-xs text-slate-500 mt-0.5">{p.sub}</div>
+            </button>
+          );
+        })}
+      </div>
 
-          {/* Station Tagline */}
-          <div className="space-y-1">
-            <label className="text-[10px] uppercase tracking-widest text-slate-500 font-bold">
-              Tagline / Frequency
-            </label>
-            <input
-              id="input-tagline"
-              type="text"
-              value={frequencyOrTagline}
-              onChange={(e) => setFrequencyOrTagline(e.target.value)}
-              placeholder="e.g. Seattle's Electronic Heartbeat"
-              className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500 placeholder-slate-600 transition"
-            />
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Field label="Station">
+            <input id="input-station-name" required value={stationName} onChange={e => setStationName(e.target.value)} className={inputClass} />
+          </Field>
+          <Field label="City" hint="weather & news come from here">
+            <input id="input-city" required value={city} onChange={e => setCity(e.target.value)} className={inputClass} />
+          </Field>
+          <div className="space-y-1.5">
+            <span className="block text-xs font-medium text-slate-300">Host voice</span>
+            <VoiceSelector compact />
           </div>
-
-          {/* RJ Persona */}
-          <div className={`space-y-1 ${isSidebarMode ? "" : "md:col-span-2 lg:col-span-1"}`}>
-            <label className="text-[10px] uppercase tracking-widest text-slate-500 font-bold">
-              RJ Persona / Character
-            </label>
+          <Field label="Show theme" hint="optional">
             <input
-              id="input-rj-persona"
-              type="text"
-              required
-              value={rjPersona}
-              onChange={(e) => setRjPersona(e.target.value)}
-              placeholder="e.g. Jax 'Midnight' Sterling - Smooth & Chill"
-              className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-sm text-purple-300 focus:outline-none focus:border-blue-500 placeholder-slate-600 transition"
-            />
-          </div>
-
-          {/* Real-Time Topic */}
-          <div className={`space-y-1 ${isSidebarMode ? "" : "md:col-span-2 lg:col-span-1"}`}>
-            <label className="text-[10px] uppercase tracking-widest text-slate-500 font-bold">
-              Real-Time Trending Topic
-            </label>
-            <textarea
               id="input-topic"
-              rows={isSidebarMode ? 3 : 2}
-              required
               value={realTimeTopic}
-              onChange={(e) => setRealTimeTopic(e.target.value)}
-              placeholder="e.g. The new tech hub opening in South Lake Union..."
-              className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500 resize-none placeholder-slate-600 transition"
+              onChange={e => setRealTimeTopic(e.target.value)}
+              placeholder="e.g. evening commute — the agent finds the news itself"
+              className={inputClass}
             />
-          </div>
-
-          {/* Current Weather */}
-          <div className={`space-y-1 ${isSidebarMode ? "" : "md:col-span-2 lg:col-span-1"}`}>
-            <label className="text-[10px] uppercase tracking-widest text-slate-500 font-bold">
-              Current Weather & Traffic
-            </label>
-            <input
-              id="input-weather"
-              type="text"
-              required
-              value={currentWeather}
-              onChange={(e) => setCurrentWeather(e.target.value)}
-              placeholder="e.g. Partly Cloudy, 64°F"
-              className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500 placeholder-slate-600 transition"
-            />
-          </div>
+          </Field>
         </div>
 
-        {/* Generate Button */}
+        <details className="group rounded-xl border border-slate-800 bg-slate-950/30 open:bg-slate-950/50">
+          <summary className="flex items-center justify-between cursor-pointer list-none px-4 py-2.5 text-xs font-medium text-slate-400 hover:text-slate-200">
+            More options
+            <ChevronDown className="w-4 h-4 transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 px-4 pb-4 pt-1">
+            <Field label="Show name & vibe">
+              <input id="input-rj-persona" value={rjPersona} onChange={e => setRjPersona(e.target.value)} className={inputClass} />
+            </Field>
+            <Field label="Tagline / frequency">
+              <input id="input-tagline" value={frequencyOrTagline} onChange={e => setFrequencyOrTagline(e.target.value)} className={inputClass} />
+            </Field>
+            <Field label="Music format">
+              <input id="input-genre" value={musicGenre} onChange={e => setMusicGenre(e.target.value)} className={inputClass} />
+            </Field>
+            <Field label="Weather note" hint="only used if live weather fails">
+              <input id="input-weather" value={currentWeather} onChange={e => setCurrentWeather(e.target.value)} placeholder="e.g. 31°C, sea breeze" className={inputClass} />
+            </Field>
+          </div>
+        </details>
+
         <button
           id="generate-show-block-btn"
           type="submit"
           disabled={isLoading}
-          className={`w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-xl shadow-lg shadow-blue-900/20 transition-all uppercase tracking-tight flex items-center justify-center gap-2 text-sm cursor-pointer ${
-            isLoading ? "opacity-60 cursor-not-allowed" : "active:scale-[0.99]"
-          }`}
+          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-lg shadow-blue-950/50 transition active:scale-[0.99]"
         >
-          {isLoading ? (
-            <>
-              <RefreshCw className="w-4 h-4 animate-spin text-white" />
-              <span>Agent is building your show...</span>
-            </>
-          ) : (
-            <>
-              <Wand2 className="w-4 h-4 text-blue-200" />
-              <span>Generate Show Block</span>
-            </>
-          )}
+          {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
+          {isLoading ? "Agent is producing your show…" : "Generate show"}
         </button>
       </form>
-    </div>
+    </section>
   );
 };
-

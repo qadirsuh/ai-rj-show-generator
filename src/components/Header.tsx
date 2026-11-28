@@ -27,7 +27,7 @@ export const Header: React.FC<HeaderProps> = ({ onAir, setOnAir, stationName, fr
   }, []);
 
   return (
-    <header id="studio-header" className="sticky top-0 z-40 bg-[#0f1117]/95 backdrop-blur border-b border-slate-800 px-4 lg:px-8 py-3 shadow-xl">
+    <header id="studio-header" className="sm:sticky sm:top-0 z-40 bg-[#0f1117]/95 backdrop-blur border-b border-slate-800 px-4 lg:px-8 py-3">
       <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3">
         {/* Product identity */}
         <div className="flex items-center gap-3 min-w-0">
@@ -47,7 +47,7 @@ export const Header: React.FC<HeaderProps> = ({ onAir, setOnAir, stationName, fr
         <div className="flex flex-wrap items-center gap-2 md:justify-end">
           <div className="text-xs font-mono text-slate-300 truncate max-w-[16rem]" title={`${stationName} · ${frequency}`}>
             {stationName || "FM 100 Pakistan"}
-            {frequency && <span className="text-slate-500"> · {frequency}</span>}
+            {frequency && <span className="hidden sm:inline text-slate-500"> · {frequency}</span>}
           </div>
 
           <button
@@ -66,7 +66,7 @@ export const Header: React.FC<HeaderProps> = ({ onAir, setOnAir, stationName, fr
             {onAir ? "On Air" : "Off Air"}
           </button>
 
-          <div className="flex items-center gap-1.5 px-3 py-1 rounded-full border border-slate-700 bg-slate-800/70 text-slate-300 text-[11px] font-mono" title="Pakistan Standard Time">
+          <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full border border-slate-700 bg-slate-800/70 text-slate-300 text-[11px] font-mono" title="Pakistan Standard Time">
             <Clock className="w-3.5 h-3.5 text-cyan-400" />
             {timeString} PKT
           </div>
