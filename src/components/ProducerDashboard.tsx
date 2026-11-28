@@ -1,11 +1,15 @@
-import React, { useState } from "react";
-import { Wand2, Loader2, ChevronDown, CloudSun, Newspaper, Music, Megaphone, ShieldCheck, Mic } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Wand2, Loader2, ChevronDown, CloudSun, Newspaper, Music, Megaphone, ShieldCheck, Mic, Square } from "lucide-react";
 import { GenerateRequestPayload } from "../types";
 import { VoiceSelector } from "./VoiceSelector";
 
 interface ProducerDashboardProps {
   onGenerate: (payload: GenerateRequestPayload) => void;
+  /** Cancels the running agent (only called after the producer confirms). */
+  onStop: () => void;
   isLoading: boolean;
+  /** Whether a finished show is on screen; it stays if the run is stopped. */
+  hasShow?: boolean;
   initialConfig?: Partial<GenerateRequestPayload>;
 }
 
@@ -67,7 +71,62 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
-export const ProducerDashboard: React.FC<ProducerDashboardProps> = ({ onGenerate, isLoading, initialConfig }) => {
+function ConfirmStopDialog({ hasShow, onKeepGoing, onStop }: { hasShow: boolean; onKeepGoing: () => void; onStop: () => void }) {
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const keepGoingRef = useRef(onKeepGoing);
+  keepGoingRef.current = onKeepGoing;
+  useEffect(() => {
+    keepRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && keepGoingRef.current();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={onKeepGoing}>
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="stop-dialog-title"
+        aria-describedby="stop-dialog-body"
+        onClick={e => e.stopPropagation()}
+        className="w-full max-w-sm rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl space-y-4"
+      >
+        <div className="space-y-1.5">
+          <h3 id="stop-dialog-title" className="text-base font-semibold text-white">Stop producing this show?</h3>
+          <p id="stop-dialog-body" className="text-sm text-slate-400 leading-relaxed">
+            The agent stops right away and nothing from this run is kept.
+            {hasShow ? " Your current show stays as it is." : ""} You can start again at any time.
+          </p>
+        </div>
+        <div className="flex justify-end gap-2">
+          <button
+            ref={keepRef}
+            type="button"
+            onClick={onKeepGoing}
+            className="px-4 py-2 rounded-lg text-sm font-medium text-slate-200 border border-slate-700 hover:bg-slate-800 transition"
+          >
+            Keep producing
+          </button>
+          <button
+            type="button"
+            onClick={onStop}
+            className="px-4 py-2 rounded-lg text-sm font-semibold text-white bg-red-600 hover:bg-red-500 transition"
+          >
+            Stop
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export const ProducerDashboard: React.FC<ProducerDashboardProps> = ({ onGenerate, onStop, isLoading, hasShow = false, initialConfig }) => {
+  const [confirmingStop, setConfirmingStop] = useState(false);
+  // The run can also finish while the dialog is open; close it then.
+  useEffect(() => {
+    if (!isLoading) setConfirmingStop(false);
+  }, [isLoading]);
   const [presetId, setPresetId] = useState<string>("karachi");
   const base = PRESETS[0];
   const [stationName, setStationName] = useState(initialConfig?.stationName || base.stationName);
@@ -179,16 +238,40 @@ export const ProducerDashboard: React.FC<ProducerDashboardProps> = ({ onGenerate
           </div>
         </details>
 
-        <button
-          id="generate-show-block-btn"
-          type="submit"
-          disabled={isLoading}
-          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-lg shadow-blue-950/50 transition active:scale-[0.99]"
-        >
-          {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
-          {isLoading ? "Agent is producing your show…" : "Generate show"}
-        </button>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <button
+            id="generate-show-block-btn"
+            type="submit"
+            disabled={isLoading}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-lg shadow-blue-950/50 transition active:scale-[0.99]"
+          >
+            {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
+            {isLoading ? "Agent is producing your show…" : "Generate show"}
+          </button>
+          {isLoading && (
+            <button
+              id="stop-generation-btn"
+              type="button"
+              onClick={() => setConfirmingStop(true)}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-slate-700 hover:border-red-500/60 hover:bg-red-950/40 text-slate-200 hover:text-red-200 text-sm font-semibold transition"
+            >
+              <Square className="w-3.5 h-3.5 fill-current" />
+              Stop
+            </button>
+          )}
+        </div>
       </form>
+
+      {confirmingStop && (
+        <ConfirmStopDialog
+          hasShow={hasShow}
+          onKeepGoing={() => setConfirmingStop(false)}
+          onStop={() => {
+            setConfirmingStop(false);
+            onStop();
+          }}
+        />
+      )}
     </section>
   );
 };

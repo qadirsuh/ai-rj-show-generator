@@ -249,7 +249,13 @@ export async function runProgramDirector(
   ai: GoogleGenAI,
   model: string,
   input: DirectorInput,
-  opts: { deadlineMs: number; onStep?: (step: AgentTraceStep) => void; onThinking?: (turn: number) => void }
+  opts: {
+    deadlineMs: number;
+    onStep?: (step: AgentTraceStep) => void;
+    onThinking?: (turn: number) => void;
+    /** Aborts the run (e.g. the producer pressed Stop); nothing is committed to rotation. */
+    signal?: AbortSignal;
+  }
 ): Promise<ShowBlockRundown> {
   const startedAt = Date.now();
   const trace: AgentTraceStep[] = [];
@@ -264,6 +270,7 @@ export async function runProgramDirector(
   let newsTopic: string | undefined;
 
   for (let turn = 1; turn <= MAX_TURNS; turn++) {
+    opts.signal?.throwIfAborted();
     if (Date.now() - startedAt > opts.deadlineMs) throw new Error(`Agent exceeded ${opts.deadlineMs / 1000}s deadline`);
     opts.onThinking?.(turn);
 
@@ -275,6 +282,7 @@ export async function runProgramDirector(
         tools: [{ functionDeclarations: toolDeclarations }],
         // ANY = the agent must always act through a tool; it finishes only via an accepted submit_rundown.
         toolConfig: { functionCallingConfig: { mode: FunctionCallingConfigMode.ANY } },
+        abortSignal: opts.signal,
       },
     });
 
@@ -284,7 +292,14 @@ export async function runProgramDirector(
     // Keep the model turn verbatim (preserves thought signatures required by Gemini 3).
     history.push(modelContent);
 
-    const ctx = { ai, model, isUrdu: input.isUrdu, targetSeconds: input.targetSeconds, hostGender: input.host.gender };
+    const ctx = {
+      ai,
+      model,
+      isUrdu: input.isUrdu,
+      targetSeconds: input.targetSeconds,
+      hostGender: input.host.gender,
+      signal: opts.signal,
+    };
     const results = await Promise.all(
       calls.map(async call => {
         const t0 = Date.now();
@@ -297,6 +312,8 @@ export async function runProgramDirector(
         return { call, result, ms: Date.now() - t0 };
       })
     );
+    // Stopped while tools ran: don't record or commit anything from this turn.
+    opts.signal?.throwIfAborted();
 
     let accepted: DraftRundown | null = null;
     for (const { call, result, ms } of results) {

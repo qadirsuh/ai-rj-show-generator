@@ -27,6 +27,7 @@ import {
   stopAllAudioPlayback, 
   getActiveAudioElement,
   prefetchUpliftTTS,
+  isUpliftTTSCached,
   SoundFX,
   resolveRealTrackDuration,
   resolveRealAdDuration,
@@ -78,6 +79,14 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
   const [isMusicPlaying, setIsMusicPlaying] = useState<boolean>(false);
   const [currentActiveTrackName, setCurrentActiveTrackName] = useState<string>("");
   const [timelineError, setTimelineError] = useState<string | null>(null);
+  // True while the RJ voice for the current item is still being synthesized: the playhead
+  // holds still instead of running ahead over silence.
+  const [isBuffering, setIsBuffering] = useState<boolean>(false);
+  const bufferingRef = useRef<boolean>(false);
+  const setBuffering = (value: boolean) => {
+    bufferingRef.current = value;
+    setIsBuffering(value);
+  };
   const [, setDurationTick] = useState<number>(0);
 
   useEffect(() => {
@@ -85,9 +94,12 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
       setDurationTick((prev) => prev + 1);
     });
     const unsubErr = subscribeToUpliftErrors((err) => {
+      // A failed background prefetch must not stop the show; the voice item reports its own error when it plays.
+      if (!bufferingRef.current && !isVoiceItemActive()) return;
       setTimelineError(err.message);
       setIsPlaying(false);
       setIsVoiceSpeaking(false);
+      setBuffering(false);
     });
     return () => {
       unsubDur();
@@ -99,6 +111,8 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
   const [hoverSeconds, setHoverSeconds] = useState<number | null>(null);
   const [dragSeconds, setDragSeconds] = useState<number | null>(null);
   const activeItemIndexRef = useRef<number>(-1);
+  const itemsRef = useRef<FlattenedTimelineItem[]>([]);
+  const isVoiceItemActive = () => itemsRef.current[activeItemIndexRef.current]?.itemType === "voice";
   const isPlayingRef = useRef<boolean>(false);
   isPlayingRef.current = isPlaying;
 
@@ -192,6 +206,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
 
     return items;
   }, [segmentTimeMap]);
+  itemsRef.current = flattenedTimelineItems;
 
   // Current active segment and timeline item based on playhead
   const activeSegmentItem = useMemo(() => {
@@ -230,6 +245,11 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
     stopAllAudioPlayback();
     setIsVoiceSpeaking(false);
     setIsMusicPlaying(false);
+    setBuffering(false);
+
+    // Synthesize the next RJ voice clip while this item plays, so it starts without a wait.
+    const nextVoice = flattenedTimelineItems.slice(index + 1).find((it) => it.itemType === "voice" && it.spokenScript);
+    if (nextVoice?.spokenScript) prefetchUpliftTTS(nextVoice.spokenScript);
 
     // Next item callback for seamless zero-gap chaining
     const currentItemIndex = index;
@@ -264,14 +284,6 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
         false
       );
 
-      // Pre-fetch Uplift TTS for next voice block while music is playing
-      if (onPrefetchNextBlock) {
-        onPrefetchNextBlock("seg-3");
-      }
-      const seg3 = rundown.segments.find((s) => s.id === "seg-3" || s.segmentType === "RJ_BANTER");
-      if (seg3 && seg3.spokenScript) {
-        prefetchUpliftTTS(seg3.spokenScript);
-      }
     } else if (item.itemType === "ad") {
       SoundFX.playNewsChime();
       playCommercialAdAudioClip(
@@ -280,23 +292,30 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
         seekOffsetSeconds
       );
     } else if (item.itemType === "voice" && item.spokenScript) {
-      setIsVoiceSpeaking(true);
       setTimelineError(null);
+      // Hold the playhead until the voice actually starts (synthesis can take a few seconds).
+      setBuffering(!isUpliftTTSCached(item.spokenScript));
       playUrduOrStandardVoiceTrack(item.spokenScript, rundown.stationConfig.personaTone, {
         seekSeconds: seekOffsetSeconds,
         onStart: () => {
+          setBuffering(false);
           setIsVoiceSpeaking(true);
         },
         onEnd: () => {
+          setBuffering(false);
           setIsVoiceSpeaking(false);
           onEndCallback();
         },
         onError: (errMsg) => {
+          setBuffering(false);
           setIsVoiceSpeaking(false);
           setIsPlaying(false);
           setTimelineError(errMsg);
         }
       });
+    } else {
+      // Voice segment without a script: nothing to say, move on.
+      onEndCallback();
     }
   };
 
@@ -337,11 +356,14 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
         const activeItem = flattenedTimelineItems[activeIdx];
         const audioEl = getActiveAudioElement();
 
-        if (activeItem && audioEl && !audioEl.paused && !isNaN(audioEl.currentTime)) {
-          const realTime = activeItem.globalStartSeconds + audioEl.currentTime;
-          setCurrentPlayheadSeconds(Math.min(totalSeconds, realTime));
-        } else if (activeItem) {
-          // Voice fallback speech / non-audio elements
+        if (activeItem && audioEl) {
+          // Follow the real audio clock; while a clip is still loading (paused) the playhead waits.
+          if (!audioEl.paused && !isNaN(audioEl.currentTime)) {
+            const realTime = activeItem.globalStartSeconds + audioEl.currentTime;
+            setCurrentPlayheadSeconds(Math.min(totalSeconds, realTime));
+          }
+        } else if (activeItem && !bufferingRef.current) {
+          // Browser speech / synthesized music have no audio element: advance by wall clock
           setCurrentPlayheadSeconds((prev) => {
             const next = prev + dt * playbackSpeed;
             if (next >= totalSeconds) {
@@ -367,6 +389,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
   const handleToggleMasterPlay = () => {
     if (isPlaying) {
       setIsPlaying(false);
+      setBuffering(false);
       stopAllAudioPlayback();
       setIsVoiceSpeaking(false);
       setIsMusicPlaying(false);
@@ -379,6 +402,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
 
   const handleResetTimeline = () => {
     setIsPlaying(false);
+    setBuffering(false);
     stopAllAudioPlayback();
     setIsVoiceSpeaking(false);
     setIsMusicPlaying(false);
@@ -462,7 +486,9 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
 
   const kindLabel = !isPlaying
     ? "Ready to play"
-    : isVoiceSpeaking
+    : isBuffering
+      ? "Preparing RJ voice…"
+      : isVoiceSpeaking
       ? "RJ on air"
       : isMusicPlaying
         ? "Now playing"
@@ -506,7 +532,10 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
         {/* Now playing */}
         <div className="min-w-0 w-32 sm:w-60 shrink-0">
           <div className="flex items-center gap-1.5 text-[11px] text-slate-400 whitespace-nowrap">
-            {isPlaying && <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />}
+            {isPlaying && !isBuffering && <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />}
+            {isBuffering && (
+              <span className="w-3 h-3 rounded-full border-2 border-cyan-400 border-t-transparent animate-spin" aria-hidden />
+            )}
             <span className="hidden sm:inline">{kindLabel}</span>
             <span className="hidden sm:inline text-slate-600">·</span>
             <span>Segment {segmentIndex} of {rundown.segments.length}</span>

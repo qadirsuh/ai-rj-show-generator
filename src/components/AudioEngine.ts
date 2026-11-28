@@ -937,9 +937,9 @@ export function playSongAudioClip(
     onEnd = onEndCallback;
   } else {
     trackInfo = trackOrTitle;
-    if (typeof bpmOrOnEnd === "function") {
-      onEnd = bpmOrOnEnd;
-    }
+    // Callers pass either (track, onEnd) or (track, bpm, audioUrl, onEnd, …); the continuous
+    // player uses the second form, so its onEnd must not be dropped or the next song never starts.
+    onEnd = typeof bpmOrOnEnd === "function" ? bpmOrOnEnd : onEndCallback;
   }
 
   // Resolve local audio file path if not set or generic
@@ -1099,6 +1099,13 @@ export async function playUrduOrStandardVoiceTrack(
   if (!cleanedText) {
     if (options?.onEnd) options.onEnd();
     return;
+  }
+
+  // A prefetch for this exact clip is already running: wait for it instead of synthesizing twice.
+  const inFlight = ttsFetchPromises.get(cacheKey);
+  if (inFlight && !ttsAudioCache.has(cacheKey)) {
+    await inFlight;
+    if (sessionId !== currentPlaybackSessionId) return;
   }
 
   // Check if we have pre-cached Uplift audio

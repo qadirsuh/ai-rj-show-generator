@@ -32,27 +32,27 @@ export function App() {
   const [agentFallbackReason, setAgentFallbackReason] = useState<string | null>(null);
   const [ttsSettings, setTtsSettingsState] = useState(getTtsSettings());
   const lastPayloadRef = useRef<GenerateRequestPayload | null>(null);
+  // The agent run in progress; aborting its controller cancels the request and the server-side agent.
+  const runRef = useRef<{ controller: AbortController } | null>(null);
+  const [agentStopped, setAgentStopped] = useState<boolean>(false);
+
+  // Synthesize every RJ voice clip of a new show in the background so playback starts without waiting.
+  const prefetchShowVoices = (show: ShowBlockRundown) => {
+    setIsNextUpliftConverted(false);
+    const voiced = show.segments.filter(
+      s => s.spokenScript && s.segmentType !== "MUSIC_TRANSITION" && s.segmentType !== "COMMERCIAL_BREAK"
+    );
+    Promise.all(voiced.map(s => prefetchUpliftTTS(s.spokenScript!))).then(clips => {
+      if (clips.every(Boolean)) setIsNextUpliftConverted(true);
+    });
+  };
   useEffect(() => subscribeToTtsSettings(setTtsSettingsState), []);
   // The RJ whose voice is selected right now — scripts are written for this host.
   const selectedHost = hostForVoice(ttsSettings.provider, ttsSettings.voice);
 
-  // Initialize with authentic Pakistani Urdu FM 100 station configuration on first load.
-  // Guarded so React StrictMode's double effect run in dev doesn't start two agent runs.
-  const initialGenerateStarted = useRef(false);
+  // A show is generated only when the producer presses "Generate show" — never on page load
+  // (each run spends Gemini credits and takes about a minute).
   useEffect(() => {
-    if (!initialGenerateStarted.current) {
-      initialGenerateStarted.current = true;
-      handleGenerate({
-        stationName: "FM 100 Pakistan",
-        city: "Karachi, Pakistan",
-        rjPersona: "RJ Fareeha - Subha Bakhair Chai & Masti",
-        realTimeTopic: "Stress buster & WhatsApp voice notes",
-        currentWeather: "31°C, Warm sea breeze with bright sunshine",
-        musicGenre: "Pakistani Pop, Coke Studio & Classic Hits",
-        frequencyOrTagline: "Pakistan's #1 Hit Radio (104.0 FM)"
-      });
-    }
-
     const unsubscribe = subscribeToUpliftErrors((err) => {
       setError(err.message);
       setActivePlayingSegmentId(null);
@@ -67,6 +67,11 @@ export function App() {
     const current = getTtsSettings();
     const payload: GenerateRequestPayload = { ...requested, rjHost: hostForVoice(current.provider, current.voice) };
     lastPayloadRef.current = requested;
+    // Only one run at a time: a new run replaces any earlier one.
+    runRef.current?.controller.abort();
+    const run = { controller: new AbortController() };
+    runRef.current = run;
+    setAgentStopped(false);
     setIsLoading(true);
     setError(null);
     setIsNextUpliftConverted(false);
@@ -78,7 +83,8 @@ export function App() {
       const res = await fetch("/api/generate-rundown/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal: run.controller.signal
       });
       if (!res.ok || !res.body) {
         throw new Error(`Server returned status ${res.status}`);
@@ -107,19 +113,19 @@ export function App() {
         if (done) break;
       }
       if (!data) throw new Error("Stream ended without a rundown");
+      if (run.controller.signal.aborted) return;
 
+      // A new show replaces the old one: stop whatever was playing.
+      stopAllAudioPlayback();
+      setActivePlayingSegmentId(null);
       setRundown(data);
       if (data.segments && data.segments.length > 0) {
         setSelectedSegmentId(data.segments[0].id);
-        // Prefetch Segment 3 uplift TTS
-        const seg3 = data.segments.find(s => s.id === "seg-3" || s.segmentType === "RJ_BANTER");
-        if (seg3 && seg3.spokenScript) {
-          prefetchUpliftTTS(seg3.spokenScript).then(() => {
-            setIsNextUpliftConverted(true);
-          });
-        }
+        prefetchShowVoices(data);
       }
     } catch (err: any) {
+      // Stopped by the producer (or replaced by a newer run): keep the current show, no fallback.
+      if (run.controller.signal.aborted) return;
       console.error("Error generating rundown:", err);
       setAgentFallbackReason(err?.message || "network error");
       // If server error or timeout, load default station rundown smoothly without crashing
@@ -259,19 +265,29 @@ export function App() {
           }
         ]
       };
+      stopAllAudioPlayback();
+      setActivePlayingSegmentId(null);
       setRundown(fallbackRundown);
       setSelectedSegmentId("seg-1");
-
-      // Background prefetch
-      if (fallbackRundown.segments[2]?.spokenScript) {
-        prefetchUpliftTTS(fallbackRundown.segments[2].spokenScript).then(() => {
-          setIsNextUpliftConverted(true);
-        });
-      }
+      prefetchShowVoices(fallbackRundown);
     } finally {
-      setIsLoading(false);
-      setAgentThinkingTurn(null);
+      if (runRef.current === run) {
+        runRef.current = null;
+        setIsLoading(false);
+        setAgentThinkingTurn(null);
+      }
     }
+  };
+
+  // Producer confirmed "Stop": cancel the request; the server sees the disconnect and aborts the agent.
+  const handleStopGeneration = () => {
+    const run = runRef.current;
+    if (!run) return;
+    runRef.current = null;
+    run.controller.abort();
+    setIsLoading(false);
+    setAgentThinkingTurn(null);
+    setAgentStopped(true);
   };
 
   // Playback handlers
@@ -407,17 +423,22 @@ export function App() {
   };
 
   // Pre-fetch next block TTS on user action or music start
-  // Switching RJ voice/provider: re-buffer the banter segment in the new voice
+  // Switching RJ voice/provider: buffer the show's opening line in the new voice once the
+  // producer settles on one (the player prefetches the rest as it plays).
   useEffect(() => {
-    return subscribeToTtsSettings(() => {
+    let timer: number | undefined;
+    const unsubscribe = subscribeToTtsSettings(() => {
       setIsNextUpliftConverted(false);
-      const banter = rundown?.segments.find(s => s.segmentType === "RJ_BANTER");
-      if (banter?.spokenScript) {
-        prefetchUpliftTTS(banter.spokenScript).then(audio => {
-          if (audio) setIsNextUpliftConverted(true);
-        });
-      }
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const opener = rundown?.segments.find(s => s.spokenScript && s.segmentType !== "MUSIC_TRANSITION" && s.segmentType !== "COMMERCIAL_BREAK");
+        if (opener?.spokenScript) prefetchUpliftTTS(opener.spokenScript);
+      }, 1000);
     });
+    return () => {
+      window.clearTimeout(timer);
+      unsubscribe();
+    };
   }, [rundown]);
 
   const handlePrefetchNextBlock = (nextSegmentId: string) => {
@@ -501,7 +522,13 @@ export function App() {
           </div>
         )}
 
-        <ProducerDashboard onGenerate={handleGenerate} isLoading={isLoading} initialConfig={rundown?.stationConfig} />
+        <ProducerDashboard
+          onGenerate={handleGenerate}
+          onStop={handleStopGeneration}
+          isLoading={isLoading}
+          hasShow={Boolean(rundown)}
+          initialConfig={rundown?.stationConfig}
+        />
 
         <AgentTracePanel
           steps={agentSteps}
@@ -509,7 +536,18 @@ export function App() {
           thinkingTurn={agentThinkingTurn}
           startedAt={agentStartedAt}
           fallbackReason={agentFallbackReason}
+          stopped={agentStopped}
         />
+
+        {!rundown && !isLoading && agentSteps.length === 0 && (
+          <section className="border border-dashed border-slate-800 rounded-2xl px-6 py-10 text-center space-y-2">
+            <h2 className="text-sm font-semibold text-slate-200">No show yet</h2>
+            <p className="text-sm text-slate-400 max-w-md mx-auto leading-relaxed">
+              Choose a station and host above, then press <span className="text-slate-200 font-medium">Generate show</span>.
+              The agent takes about a minute; you can follow every step here and stop it at any time.
+            </p>
+          </section>
+        )}
 
         {rundown && (
           <section aria-labelledby="show-heading" className="space-y-4">
@@ -584,6 +622,7 @@ export function App() {
       {/* Sticky show player */}
       {rundown && (
         <VisualTimeline
+          key={rundown.id}
           rundown={rundown}
           selectedSegmentId={selectedSegmentId}
           onSelectSegment={id => setSelectedSegmentId(id)}

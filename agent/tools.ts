@@ -71,10 +71,15 @@ const WEATHER_CODES: Record<number, string> = {
   95: "thunderstorm", 96: "thunderstorm with hail", 99: "severe thunderstorm with hail",
 };
 
-async function getWeather(args: { city: string }) {
+// Network tools give up after 15s (or when the run is cancelled) instead of hanging the agent.
+const toolSignal = (signal?: AbortSignal) =>
+  signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000);
+
+async function getWeather(args: { city: string }, signal?: AbortSignal) {
   const name = (args.city || "").split(/[,/]/)[0].trim();
   const geo = await fetch(
-    `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=1`
+    `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=1`,
+    { signal: toolSignal(signal) }
   ).then(r => r.json());
   const place = geo?.results?.[0];
   if (!place) return { error: `Could not find city "${name}"` };
@@ -82,7 +87,8 @@ async function getWeather(args: { city: string }) {
   const wx = await fetch(
     `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}` +
       `&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m` +
-      `&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto`
+      `&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto`,
+    { signal: toolSignal(signal) }
   ).then(r => r.json());
   const c = wx?.current;
   if (!c) return { error: "Weather service returned no data" };
@@ -104,7 +110,7 @@ async function getWeather(args: { city: string }) {
 // Tool: get_local_news (Gemini + Google Search grounding)
 // ---------------------------------------------------------------------------
 
-async function getLocalNews(ai: GoogleGenAI, model: string, args: { city: string }) {
+async function getLocalNews(ai: GoogleGenAI, model: string, args: { city: string }, signal?: AbortSignal) {
   const today = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "Asia/Karachi" }).format(new Date());
   const prompt =
     `Today is ${today}. Use Google Search to find 3-4 light, radio-friendly news items or events in ${args.city} ` +
@@ -114,7 +120,7 @@ async function getLocalNews(ai: GoogleGenAI, model: string, args: { city: string
   const res = await ai.models.generateContent({
     model,
     contents: prompt,
-    config: { tools: [{ googleSearch: {} }] },
+    config: { tools: [{ googleSearch: {} }], abortSignal: signal },
   });
   const sources =
     res.candidates?.[0]?.groundingMetadata?.groundingChunks
@@ -426,13 +432,20 @@ export const toolDeclarations: FunctionDeclaration[] = [
 export async function runTool(
   name: string,
   args: any,
-  ctx: { ai: GoogleGenAI; model: string; isUrdu: boolean; targetSeconds: number; hostGender?: "male" | "female" }
+  ctx: {
+    ai: GoogleGenAI;
+    model: string;
+    isUrdu: boolean;
+    targetSeconds: number;
+    hostGender?: "male" | "female";
+    signal?: AbortSignal;
+  }
 ): Promise<any> {
   switch (name) {
     case "get_weather":
-      return getWeather(args);
+      return getWeather(args, ctx.signal);
     case "get_local_news":
-      return getLocalNews(ctx.ai, ctx.model, args);
+      return getLocalNews(ctx.ai, ctx.model, args, ctx.signal);
     case "search_song_library":
       return searchSongLibrary(args);
     case "get_sponsor_bookings":

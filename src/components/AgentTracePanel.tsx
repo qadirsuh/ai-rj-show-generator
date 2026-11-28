@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   Bot, CloudSun, Newspaper, Music, Megaphone, ShieldCheck, ShieldAlert,
-  Loader2, ChevronDown, ChevronUp, ExternalLink, AlertTriangle, Wrench,
+  Loader2, ChevronDown, ChevronUp, ExternalLink, AlertTriangle, Wrench, CircleStop,
 } from "lucide-react";
 import { AgentTraceStep } from "../types";
 
@@ -19,9 +19,11 @@ interface AgentTracePanelProps {
   thinkingTurn: number | null;
   startedAt: number | null;
   fallbackReason?: string | null;
+  /** The producer stopped this run. */
+  stopped?: boolean;
 }
 
-export function AgentTracePanel({ steps, isRunning, thinkingTurn, startedAt, fallbackReason }: AgentTracePanelProps) {
+export function AgentTracePanel({ steps, isRunning, thinkingTurn, startedAt, fallbackReason, stopped }: AgentTracePanelProps) {
   const [expanded, setExpanded] = useState(true);
   const [now, setNow] = useState(Date.now());
 
@@ -32,9 +34,13 @@ export function AgentTracePanel({ steps, isRunning, thinkingTurn, startedAt, fal
     return () => clearInterval(id);
   }, [isRunning]);
 
-  if (!isRunning && steps.length === 0 && !fallbackReason) return null;
+  const [stoppedAt, setStoppedAt] = useState<number | null>(null);
+  useEffect(() => setStoppedAt(stopped ? Date.now() : null), [stopped]);
 
-  const elapsed = startedAt ? Math.max(0, Math.round(((isRunning ? now : Date.now()) - startedAt) / 1000)) : null;
+  if (!isRunning && steps.length === 0 && !fallbackReason && !stopped) return null;
+
+  const endedAt = isRunning ? now : stoppedAt ?? Date.now();
+  const elapsed = startedAt ? Math.max(0, Math.round((endedAt - startedAt) / 1000)) : null;
   const rejections = steps.filter(s => s.tool === "submit_rundown" && !s.ok).length;
   const turns = steps.length ? Math.max(...steps.map(s => s.turn)) : 0;
 
@@ -59,7 +65,9 @@ export function AgentTracePanel({ steps, isRunning, thinkingTurn, startedAt, fal
             <p className="text-xs text-slate-400 truncate">
               {isRunning
                 ? `Working… ${steps.length} tool call${steps.length === 1 ? "" : "s"} so far`
-                : fallbackReason
+                : stopped
+                  ? `Stopped by you after ${steps.length} tool call${steps.length === 1 ? "" : "s"}`
+                  : fallbackReason
                   ? "Agent unavailable — showing fallback rundown"
                   : `${steps.length} tool calls · ${turns} reasoning turns${rejections ? ` · fixed ${rejections} rejected draft${rejections === 1 ? "" : "s"}` : ""}`}
               {elapsed !== null && ` · ${elapsed}s`}
@@ -141,7 +149,14 @@ export function AgentTracePanel({ steps, isRunning, thinkingTurn, startedAt, fal
             </li>
           )}
 
-          {fallbackReason && !isRunning && (
+          {stopped && !isRunning && (
+            <li className="border border-slate-700 bg-slate-900/60 rounded-lg px-3 py-2.5 text-xs text-slate-300 flex gap-2">
+              <CircleStop className="w-4 h-4 shrink-0 text-slate-400" />
+              <span>Run stopped. Nothing from it was kept — press Generate show to start fresh.</span>
+            </li>
+          )}
+
+          {fallbackReason && !isRunning && !stopped && (
             <li className="border border-red-500/40 bg-red-950/30 rounded-lg px-3 py-2.5 text-xs text-red-200 flex gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span className="break-words">Agent did not finish ({fallbackReason}). A pre-built fallback rundown is shown instead.</span>

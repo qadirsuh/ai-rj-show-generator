@@ -631,14 +631,24 @@ app.post("/api/generate-rundown/stream", async (req, res) => {
     send({ type: "done", rundown: generateFallbackRundown(input) as any, fallback: true, error: "GEMINI_API_KEY is not configured" });
     return res.end();
   }
+  // The producer pressed Stop (or closed the tab): abort the agent and its in-flight Gemini/tool calls.
+  const cancel = new AbortController();
+  res.on("close", () => {
+    if (!res.writableFinished) cancel.abort();
+  });
   try {
     const rundown = await runProgramDirector(ai, process.env.GEMINI_MODEL || "gemini-3.8-flash", input, {
       deadlineMs: Number(process.env.GEMINI_TIMEOUT_MS) || 180000,
       onThinking: turn => send({ type: "thinking", turn }),
       onStep: step => send({ type: "step", step }),
+      signal: cancel.signal,
     });
     send({ type: "done", rundown });
   } catch (error: any) {
+    if (cancel.signal.aborted) {
+      console.log("[agent] run cancelled by the client");
+      return;
+    }
     console.error("Program Director agent error:", error);
     send({ type: "done", rundown: generateFallbackRundown(body) as any, fallback: true, error: error?.message || String(error) });
   }
