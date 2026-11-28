@@ -113,7 +113,7 @@ async function elevenLabsRequest(text: string, voiceKey: string, attempt = 1): P
   if (!apiKey) throw new TtsError("ElevenLabs is not configured: set ELEVENLABS_API_KEY in .env", 401);
   const voiceId = findRjVoice(voiceKey)?.voiceId;
   if (!voiceId) throw new TtsError(`Unknown RJ voice "${voiceKey}"`, 400);
-  const modelId = process.env.ELEVENLABS_MODEL || "eleven_v3";
+  const modelId = process.env.ELEVENLABS_MODEL || "eleven_v4";
   // The library voices are tuned by their creators for multilingual v2 / v4; send those
   // settings so the app sounds like the ElevenLabs preview. eleven_v3 uses its own defaults.
   const voiceSettings = modelId === "eleven_v3" ? undefined : await creatorVoiceSettings(voiceId, apiKey);
