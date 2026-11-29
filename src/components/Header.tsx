@@ -36,10 +36,10 @@ export const Header: React.FC<HeaderProps> = ({ onAir, setOnAir, stationName, fr
           </div>
           <div className="min-w-0">
             <h1 className="flex items-baseline gap-2 text-lg font-bold tracking-tight text-white leading-tight">
-              Awaaz Agent
+              Awaaz.fm
               <span lang="ur" dir="rtl" className="text-base font-semibold text-cyan-400">آواز</span>
             </h1>
-            <p className="text-xs text-slate-400 truncate">Your FM station's AI program director</p>
+            <p className="text-xs text-slate-400 truncate">Pakistan's first AI-run FM show Generator — in natural Urdu</p>
           </div>
         </div>
 

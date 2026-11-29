@@ -1,6 +1,8 @@
 {
-  "name": "AI Radio Jockey Generator",
-  "description": "Produce 15-minute modular radio broadcast rundowns with AI RJ voice track scripts, station IDs, music transitions, and studio teleprompter.",
+  "name": "Awaaz.fm — Urdu RJ Show Agent",
+  "description": "Pakistan's first AI-run FM show generator, in natural Urdu: an AI agent plans the show with live weather and local news, schedules songs and sponsors by station rules, then writes and voices the RJ script.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

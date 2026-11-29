@@ -616,7 +616,7 @@ export function App() {
       </main>
 
       <footer className={`border-t border-slate-900 px-4 py-6 text-center text-xs text-slate-500 ${rundown ? "mb-20" : ""}`}>
-        Awaaz Agent · AI program director for Pakistani FM radio · Built with Gemini
+        Awaaz.fm · Urdu RJ Show Agent · Built with Gemini
       </footer>
 
       {/* Sticky show player */}

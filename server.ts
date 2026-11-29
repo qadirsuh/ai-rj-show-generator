@@ -757,7 +757,7 @@ async function startServer() {
   }
 
   app.listen(PORT, "0.0.0.0", () => {
-    console.log(`AI Radio Jockey Generator Server running on http://0.0.0.0:${PORT}`);
+    console.log(`Awaaz.fm server running on http://0.0.0.0:${PORT}`);
   });
 }
 
