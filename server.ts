@@ -31,6 +31,16 @@ app.use(express.json());
 // Lazy Gemini client helper
 let aiClient: GoogleGenAI | null = null;
 function getGeminiClient(): GoogleGenAI | null {
+  // GEMINI_BACKEND=vertex: call Gemini through Vertex AI in the Google Cloud project (billed via
+  // Cloud Billing, so project credits apply; on Cloud Run it signs in as the service account).
+  if (process.env.GEMINI_BACKEND === "vertex") {
+    const project = process.env.GEMINI_VERTEX_PROJECT || process.env.FIRESTORE_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT;
+    if (!aiClient) {
+      aiClient = new GoogleGenAI({ vertexai: true, project, location: process.env.GEMINI_VERTEX_LOCATION || "global" });
+      console.log(`[gemini] using Vertex AI (project ${project})`);
+    }
+    return aiClient;
+  }
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return null;
   if (!aiClient) {

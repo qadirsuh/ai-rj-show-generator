@@ -45,7 +45,7 @@ export const RJ_VOICES: RjVoice[] = [
 
 export const RJ_VOICE_GROUPS: RjVoiceGroup[] = ["Male · Energetic", "Male · Smooth & Late Night", "Female · Energetic", "Female · Smooth & Late Night"];
 
-export const DEFAULT_RJ_VOICE_KEY = "haseeb";
+export const DEFAULT_RJ_VOICE_KEY = "sana"; // female, energetic — the voice a first-time visitor hears
 
 export type RjGender = "male" | "female";
 

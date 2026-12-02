@@ -396,10 +396,9 @@ export interface TtsSettings { provider: TtsProvider; voice: TtsVoice }
 const TTS_SETTINGS_KEY = "rj-tts-settings";
 let ttsSettings: TtsSettings = (() => {
   try {
+    // Every visit starts on ElevenLabs (Uplift is opt-in per session); the last ElevenLabs voice is kept.
     const saved = JSON.parse(localStorage.getItem(TTS_SETTINGS_KEY) || "null");
-    if (saved && (saved.provider === "uplift" || saved.provider === "elevenlabs")) {
-      return { provider: saved.provider, voice: findRjVoice(saved.voice) ? saved.voice : DEFAULT_RJ_VOICE_KEY };
-    }
+    if (saved && findRjVoice(saved.voice)) return { provider: "elevenlabs", voice: saved.voice };
   } catch (e) {}
   return { provider: "elevenlabs", voice: DEFAULT_RJ_VOICE_KEY };
 })();

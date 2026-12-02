@@ -11,6 +11,8 @@
 # Needs: gcloud signed in (gcloud auth login) and GEMINI_API_KEY_CLOUD in .env
 # (an AI Studio key created in the same project, so Gemini usage bills to that project).
 # To deploy with another key from .env instead:  GEMINI_KEY_VAR=GEMINI_API_KEY ./cloudrun/deploy.sh
+# To call Gemini through Vertex AI in this project (billed to the project's credits, no key):
+#   GEMINI_BACKEND=vertex GEMINI_KEY_VAR=GEMINI_API_KEY ./cloudrun/deploy.sh
 set -euo pipefail
 
 PROJECT="${PROJECT:-awaaz-fm-rj-show-generator}"
@@ -52,7 +54,7 @@ put_secret uplift-api-key UPLIFT_API_KEY
 
 PROJECT_NUMBER="$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')"
 RUNTIME_SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
-for role in roles/secretmanager.secretAccessor roles/datastore.user; do
+for role in roles/secretmanager.secretAccessor roles/datastore.user roles/aiplatform.user; do
   gcloud projects add-iam-policy-binding "$PROJECT" \
     --member="serviceAccount:${RUNTIME_SA}" --role="$role" --condition=None --format=none --quiet
   echo "✓ $RUNTIME_SA has $role"
@@ -65,7 +67,7 @@ gcloud run deploy "$SERVICE" \
   --source . \
   --allow-unauthenticated \
   --set-secrets "GEMINI_API_KEY=gemini-api-key:latest,ELEVENLABS_API_KEY=elevenlabs-api-key:latest,UPLIFT_API_KEY=uplift-api-key:latest" \
-  --set-env-vars "FIRESTORE_PROJECT_ID=${PROJECT}" \
+  --set-env-vars "FIRESTORE_PROJECT_ID=${PROJECT},GEMINI_BACKEND=${GEMINI_BACKEND:-apikey}" \
   --memory 1Gi \
   --cpu 1 \
   --timeout 600 \
