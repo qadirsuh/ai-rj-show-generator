@@ -83,6 +83,8 @@ export interface ShowBlockRundown {
   host?: { name: string; gender: "male" | "female" };
   /** Steps the Program Director agent took to build this block (tool calls + results). */
   agentTrace?: AgentTraceStep[];
+  /** Set once the show is saved (Firestore, or memory when no database is configured). */
+  saved?: { id: string; backend: "firestore" | "memory"; createdAt: string };
 }
 
 export interface AgentTraceStep {

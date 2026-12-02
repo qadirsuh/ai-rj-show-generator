@@ -32,7 +32,10 @@ import {
   resolveRealTrackDuration,
   resolveRealAdDuration,
   onAudioDurationUpdated,
-  subscribeToUpliftErrors
+  subscribeToUpliftErrors,
+  switchTtsProvider,
+  TTS_PROVIDER_LABEL,
+  type UpliftErrorInfo
 } from "./AudioEngine";
 
 interface VisualTimelineProps {
@@ -79,6 +82,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
   const [isMusicPlaying, setIsMusicPlaying] = useState<boolean>(false);
   const [currentActiveTrackName, setCurrentActiveTrackName] = useState<string>("");
   const [timelineError, setTimelineError] = useState<string | null>(null);
+  const [voiceFailure, setVoiceFailure] = useState<UpliftErrorInfo | null>(null);
   // True while the RJ voice for the current item is still being synthesized: the playhead
   // holds still instead of running ahead over silence.
   const [isBuffering, setIsBuffering] = useState<boolean>(false);
@@ -97,6 +101,8 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
       // A failed background prefetch must not stop the show; the voice item reports its own error when it plays.
       if (!bufferingRef.current && !isVoiceItemActive()) return;
       setTimelineError(err.message);
+      setVoiceFailure(err);
+      isPlayingRef.current = false; // stop now, so the failed clip's "ended" can't start the next item
       setIsPlaying(false);
       setIsVoiceSpeaking(false);
       setBuffering(false);
@@ -307,6 +313,7 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
           onEndCallback();
         },
         onError: (errMsg) => {
+          isPlayingRef.current = false; // the engine calls onEnd right after; don't chain to the next item
           setBuffering(false);
           setIsVoiceSpeaking(false);
           setIsPlaying(false);
@@ -508,11 +515,35 @@ export const VisualTimeline: React.FC<VisualTimelineProps> = ({
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-1.5 flex items-center justify-between gap-3 text-xs text-red-200">
             <span className="flex items-center gap-2 min-w-0">
               <AlertCircle className="w-3.5 h-3.5 shrink-0 text-red-400" />
-              <span className="truncate">Playback stopped: {timelineError}</span>
+              <span className="truncate">{timelineError}</span>
             </span>
-            <button type="button" onClick={() => setTimelineError(null)} className="shrink-0 text-red-300 hover:text-white">
-              Dismiss
-            </button>
+            <span className="flex items-center gap-3 shrink-0">
+              {voiceFailure && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    // Switch provider (keeping the show's host where possible) and carry on from here.
+                    switchTtsProvider(voiceFailure.switchTo, rundown.host);
+                    setTimelineError(null);
+                    setVoiceFailure(null);
+                    seekAndPlayFromTimestamp(currentPlayheadSeconds, true);
+                  }}
+                  className="px-2.5 py-1 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold transition"
+                >
+                  Switch to {TTS_PROVIDER_LABEL[voiceFailure.switchTo]} &amp; play
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setTimelineError(null);
+                  setVoiceFailure(null);
+                }}
+                className="text-red-300 hover:text-white"
+              >
+                Dismiss
+              </button>
+            </span>
           </div>
         </div>
       )}

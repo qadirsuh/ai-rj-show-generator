@@ -6,28 +6,23 @@ import { GoogleGenAI, Type, FunctionDeclaration } from "@google/genai";
 import { PREDEFINED_SONG_LIBRARY } from "../src/data/songLibrary";
 import { PREDEFINED_AD_LIBRARY } from "../src/data/adLibrary";
 import type { RundownSegment, SegmentType } from "../src/types";
+import { loadStationState, updateStationState, type SponsorBooking, type StationState } from "./store";
 
 // ---------------------------------------------------------------------------
-// Station state (in-memory for now; move to Firestore for deployment)
+// Station state: sponsor bookings + song rotation, persisted in Firestore (agent/store.ts).
+// Loaded at the start of each agent run; updated atomically when a rundown is accepted.
 // ---------------------------------------------------------------------------
 
-interface SponsorBooking {
-  adId: string;
-  spotsBookedToday: number;
-  spotsAiredToday: number;
-  priority: "high" | "normal";
-  dayparts: Array<"morning" | "afternoon" | "evening" | "night">;
+let station: StationState = {
+  sponsorBookings: [],
+  lastBlockSongIds: [],
+  bookingDay: "",
+};
+
+/** Load the latest bookings and rotation before the agent starts planning. */
+export async function loadStationForRun() {
+  station = await loadStationState();
 }
-
-const sponsorBookings: SponsorBooking[] = [
-  { adId: "ad-tapal", spotsBookedToday: 8, spotsAiredToday: 0, priority: "high", dayparts: ["morning", "evening"] },
-  { adId: "ad-easypaisa", spotsBookedToday: 6, spotsAiredToday: 0, priority: "high", dayparts: ["morning", "afternoon", "evening"] },
-  { adId: "ad-meezan", spotsBookedToday: 4, spotsAiredToday: 0, priority: "normal", dayparts: ["morning", "afternoon"] },
-  { adId: "ad-foodpanda", spotsBookedToday: 6, spotsAiredToday: 0, priority: "normal", dayparts: ["afternoon", "evening", "night"] },
-  { adId: "ad-shan", spotsBookedToday: 4, spotsAiredToday: 0, priority: "normal", dayparts: ["afternoon", "evening"] },
-  { adId: "ad-zong", spotsBookedToday: 5, spotsAiredToday: 0, priority: "normal", dayparts: ["morning", "afternoon", "evening", "night"] },
-  { adId: "ad-bykea", spotsBookedToday: 5, spotsAiredToday: 0, priority: "normal", dayparts: ["morning", "evening", "night"] },
-];
 
 // Correct Urdu spellings so the model never has to guess how to write names in Nastaliq.
 const URDU_NAMES: Record<string, { title?: string; artist?: string; sponsor?: string }> = {
@@ -45,9 +40,6 @@ const URDU_NAMES: Record<string, { title?: string; artist?: string; sponsor?: st
   "ad-tapal": { sponsor: "تپال دانے دار" },
   "ad-zong": { sponsor: "زونگ" },
 };
-
-// Songs aired in the previous show block — rotation rule forbids immediate repeats.
-let lastBlockSongIds: string[] = [];
 
 export function currentDaypart(): SponsorBooking["dayparts"][number] {
   const hour = Number(
@@ -158,7 +150,7 @@ function searchSongLibrary(args: { query?: string; minBpm?: number; maxBpm?: num
         genre: s.genre,
         bpm: s.bpm,
         durationSeconds: s.durationSeconds,
-        playedInLastBlock: lastBlockSongIds.includes(s.id),
+        playedInLastBlock: station.lastBlockSongIds.includes(s.id),
         matchesQuery: q ? `${s.title} ${s.artist} ${s.genre}`.toLowerCase().includes(q) : undefined,
       })),
     rotationRule: "Songs with playedInLastBlock=true may NOT be scheduled.",
@@ -173,7 +165,7 @@ function getSponsorBookings() {
   const daypart = currentDaypart();
   return {
     daypart,
-    bookings: sponsorBookings.map(b => {
+    bookings: station.sponsorBookings.map(b => {
       const ad = PREDEFINED_AD_LIBRARY.find(a => a.id === b.adId)!;
       return {
         adId: b.adId,
@@ -308,7 +300,7 @@ export function validateRundown(draft: DraftRundown, opts: { isUrdu: boolean; ta
       if (new Set(ids).size !== ids.length) errors.push(`${label}: duplicate songs.`);
       ids.forEach(id => {
         if (!PREDEFINED_SONG_LIBRARY.some(s => s.id === id)) errors.push(`${label}: unknown song id "${id}" — use search_song_library.`);
-        else if (lastBlockSongIds.includes(id)) errors.push(`${label}: "${id}" aired in the previous block (rotation rule).`);
+        else if (station.lastBlockSongIds.includes(id)) errors.push(`${label}: "${id}" aired in the previous block (rotation rule).`);
       });
     }
 
@@ -318,7 +310,7 @@ export function validateRundown(draft: DraftRundown, opts: { isUrdu: boolean; ta
       const cats = new Map<string, string>();
       ids.forEach(id => {
         const ad = PREDEFINED_AD_LIBRARY.find(a => a.id === id);
-        const booking = sponsorBookings.find(b => b.adId === id);
+        const booking = station.sponsorBookings.find(b => b.adId === id);
         if (!ad || !booking) {
           errors.push(`${label}: unknown ad id "${id}" — use get_sponsor_bookings.`);
           return;
@@ -340,15 +332,18 @@ export function validateRundown(draft: DraftRundown, opts: { isUrdu: boolean; ta
   return { ok: errors.length === 0, totalSeconds: total, errors };
 }
 
-/** Called once a rundown is accepted: consume ad spots and update rotation history. */
-export function commitRundown(draft: DraftRundown) {
-  for (const seg of draft.segments) {
-    seg.adIds?.forEach(id => {
-      const b = sponsorBookings.find(x => x.adId === id);
-      if (b) b.spotsAiredToday++;
-    });
-  }
-  lastBlockSongIds = draft.segments.flatMap(s => s.songIds ?? []);
+/** Called once a rundown is accepted: consume ad spots and update rotation history (atomically). */
+export async function commitRundown(draft: DraftRundown) {
+  const adIds = draft.segments.flatMap(s => s.adIds ?? []);
+  const songIds = draft.segments.flatMap(s => s.songIds ?? []);
+  station = await updateStationState(state => ({
+    ...state,
+    sponsorBookings: state.sponsorBookings.map(b => ({
+      ...b,
+      spotsAiredToday: b.spotsAiredToday + adIds.filter(id => id === b.adId).length,
+    })),
+    lastBlockSongIds: songIds,
+  }));
 }
 
 // ---------------------------------------------------------------------------

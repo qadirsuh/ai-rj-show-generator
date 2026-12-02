@@ -47,7 +47,6 @@ export const Header: React.FC<HeaderProps> = ({ onAir, setOnAir, stationName, fr
         <div className="flex flex-wrap items-center gap-2 md:justify-end">
           <div className="text-xs font-mono text-slate-300 truncate max-w-[16rem]" title={`${stationName} · ${frequency}`}>
             {stationName || "FM 100 Pakistan"}
-            {frequency && <span className="hidden sm:inline text-slate-500"> · {frequency}</span>}
           </div>
 
           <button
