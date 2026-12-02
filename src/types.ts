@@ -101,6 +101,8 @@ export interface AgentTraceStep {
 /** Events streamed (NDJSON) by POST /api/generate-rundown/stream. */
 export type AgentStreamEvent =
   | { type: "thinking"; turn: number }
+  /** A tool call has started (steps for the same turn may run in parallel). */
+  | { type: "tool_start"; turn: number; tool: string }
   | { type: "step"; step: AgentTraceStep }
   | { type: "done"; rundown: ShowBlockRundown; fallback?: boolean; error?: string };
 

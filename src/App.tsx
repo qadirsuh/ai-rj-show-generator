@@ -5,6 +5,7 @@ import { VisualTimeline } from "./components/VisualTimeline";
 import { SegmentCard } from "./components/SegmentCard";
 import { ShowBlockRundown, RundownSegment, GenerateRequestPayload, MusicTrack, CommercialAd, AgentTraceStep, AgentStreamEvent } from "./types";
 import { AgentTracePanel } from "./components/AgentTracePanel";
+import type { FlowEvent, VoiceStatus } from "./components/AgentFlowGraph";
 import { 
   playVoiceTrackSpeech, 
   stopVoiceTrackSpeech, 
@@ -35,15 +36,22 @@ export function App() {
   // The agent run in progress; aborting its controller cancels the request and the server-side agent.
   const runRef = useRef<{ controller: AbortController } | null>(null);
   const [agentStopped, setAgentStopped] = useState<boolean>(false);
+  // Events for the animated agent map, a key that changes per run, and the voice synthesis status.
+  const [flowEvents, setFlowEvents] = useState<FlowEvent[]>([]);
+  const [runKey, setRunKey] = useState<number>(0);
+  const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>("idle");
 
   // Synthesize every RJ voice clip of a new show in the background so playback starts without waiting.
   const prefetchShowVoices = (show: ShowBlockRundown) => {
     setIsNextUpliftConverted(false);
+    setVoiceStatus("working");
     const voiced = show.segments.filter(
       s => s.spokenScript && s.segmentType !== "MUSIC_TRANSITION" && s.segmentType !== "COMMERCIAL_BREAK"
     );
     Promise.all(voiced.map(s => prefetchUpliftTTS(s.spokenScript!))).then(clips => {
-      if (clips.every(Boolean)) setIsNextUpliftConverted(true);
+      const allReady = clips.every(Boolean);
+      if (allReady) setIsNextUpliftConverted(true);
+      setVoiceStatus(allReady ? "done" : "error");
     });
   };
   useEffect(() => subscribeToTtsSettings(setTtsSettingsState), []);
@@ -72,6 +80,9 @@ export function App() {
     const run = { controller: new AbortController() };
     runRef.current = run;
     setAgentStopped(false);
+    setFlowEvents([]);
+    setRunKey(k => k + 1);
+    setVoiceStatus("idle");
     setIsLoading(true);
     setError(null);
     setIsNextUpliftConverted(false);
@@ -103,6 +114,8 @@ export function App() {
         for (const line of lines) {
           if (!line.trim()) continue;
           const event: AgentStreamEvent = JSON.parse(line);
+          if (event.type === "done") setFlowEvents(prev => [...prev, { type: "done", fallback: event.fallback }]);
+          else setFlowEvents(prev => [...prev, event]);
           if (event.type === "thinking") setAgentThinkingTurn(event.turn);
           else if (event.type === "step") setAgentSteps(prev => [...prev, event.step]);
           else if (event.type === "done") {
@@ -128,6 +141,7 @@ export function App() {
       if (run.controller.signal.aborted) return;
       console.error("Error generating rundown:", err);
       setAgentFallbackReason(err?.message || "network error");
+      setFlowEvents(prev => [...prev, { type: "done", fallback: true }]);
       // If server error or timeout, load default station rundown smoothly without crashing
       const fallbackRundown: ShowBlockRundown = {
         id: `block-urdu-${Date.now()}`,
@@ -288,6 +302,7 @@ export function App() {
     setIsLoading(false);
     setAgentThinkingTurn(null);
     setAgentStopped(true);
+    setFlowEvents(prev => [...prev, { type: "stopped" }]);
   };
 
   // Playback handlers
@@ -537,6 +552,9 @@ export function App() {
           startedAt={agentStartedAt}
           fallbackReason={agentFallbackReason}
           stopped={agentStopped}
+          flowEvents={flowEvents}
+          runKey={runKey}
+          voiceStatus={voiceStatus}
         />
 
         {!rundown && !isLoading && agentSteps.length === 0 && (

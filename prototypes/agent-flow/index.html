@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Awaaz.fm Agent Flow</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg-0: #070914;
+    --bg-1: #12163a;
+    --nebula: rgba(98, 84, 178, 0.28);
+    --text: #e8eaf6;
+    --muted: #8f95b8;
+    --dim: #5b6188;
+    --rail: rgba(196, 204, 255, 0.14);
+    --rail-lit: rgba(196, 204, 255, 0.42);
+    --cyan: #5fd4ff;
+    --amber: #ffb547;
+    --green: #4ee3a0;
+    --core: #ff8a4c;
+    --panel: rgba(14, 17, 40, 0.72);
+    --panel-border: rgba(150, 160, 230, 0.14);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    min-height: 100vh;
+    color: var(--text);
+    font-family: Inter, system-ui, sans-serif;
+    background:
+      radial-gradient(60% 50% at 28% 42%, var(--nebula), transparent 70%),
+      radial-gradient(45% 40% at 78% 18%, rgba(70, 90, 180, 0.22), transparent 70%),
+      linear-gradient(180deg, var(--bg-1), var(--bg-0) 85%);
+    background-attachment: fixed;
+    overflow-x: hidden;
+  }
+  #stars { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
+  .star { position: absolute; border-radius: 50%; background: #cdd6ff; animation: twinkle var(--d) ease-in-out infinite; animation-delay: var(--delay); }
+  @keyframes twinkle { 0%, 100% { opacity: var(--o); } 50% { opacity: calc(var(--o) * 0.25); } }
+
+  main { position: relative; z-index: 1; max-width: 1240px; margin: 0 auto; padding: 48px 24px 64px; }
+  header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+  .brand { font-size: 13px; color: var(--muted); letter-spacing: .02em; }
+  .brand b { color: var(--text); font-weight: 600; }
+  h1 { margin: 6px 0 6px; font-size: clamp(24px, 3.4vw, 38px); font-weight: 700; letter-spacing: -0.02em; }
+  .sub { margin: 0; color: var(--muted); font-size: 15px; max-width: 640px; line-height: 1.55; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .chip { font-size: 12px; color: #c9cdf0; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--panel-border); background: rgba(20, 24, 56, 0.6); }
+
+  .controls { display: flex; gap: 8px; }
+  button {
+    font: 500 13px Inter, sans-serif; color: var(--text); cursor: pointer;
+    padding: 8px 14px; border-radius: 10px; border: 1px solid var(--panel-border); background: rgba(24, 28, 64, 0.7);
+    transition: background .2s, border-color .2s;
+  }
+  button:hover { background: rgba(40, 46, 96, 0.8); border-color: rgba(150, 160, 230, 0.35); }
+  button[aria-pressed="true"] { border-color: rgba(95, 212, 255, 0.55); color: var(--cyan); }
+
+  .stage { position: relative; margin-top: 8px; }
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+
+  .rail { fill: none; stroke: var(--rail); stroke-width: 1.2; transition: stroke .6s; }
+  .rail.lit { stroke: var(--rail-lit); }
+  .rail.return { stroke-dasharray: 3 6; opacity: 0; transition: opacity .5s, stroke .6s; }
+  .rail.return.lit { opacity: 1; stroke: rgba(255, 181, 71, 0.4); }
+  .flow { fill: none; stroke: var(--cyan); stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 18 90; opacity: 0; transition: opacity .4s; animation: flow 1.6s linear infinite; }
+  .flow.on { opacity: .7; }
+  @keyframes flow { to { stroke-dashoffset: -108; } }
+  .trail { fill: none; stroke-width: 2.2; stroke-linecap: round; }
+
+  .node circle.dot { fill: #1b2050; stroke: rgba(200, 208, 255, 0.55); stroke-width: 1.2; transition: fill .4s, stroke .4s; }
+  .node circle.ring { fill: none; stroke: var(--cyan); stroke-width: 1.2; opacity: 0; transform-box: fill-box; transform-origin: center; }
+  .node.working circle.dot { fill: #12304a; stroke: var(--cyan); }
+  .node.working circle.ring { animation: ping 1.1s ease-out infinite; }
+  .node.done circle.dot { fill: #c9d3ff; stroke: #e8ecff; }
+  .node.error circle.dot { fill: #4a3210; stroke: var(--amber); }
+  .node.error circle.ring { stroke: var(--amber); animation: ping .9s ease-out 2; }
+  .node.ok circle.dot { fill: var(--green); stroke: #b8ffe0; }
+  .node.core circle.dot { fill: #2a1d22; stroke: rgba(255, 170, 120, 0.6); }
+  .node.core.live circle.dot { fill: var(--core); stroke: #ffd2b8; filter: url(#glow); }
+  .node.core.live circle.ring { stroke: var(--core); animation: ping 1.6s ease-out infinite; }
+  @keyframes ping { 0% { transform: scale(1); opacity: .9; } 100% { transform: scale(3.2); opacity: 0; } }
+
+  .label { font: 600 14px Inter, sans-serif; fill: var(--text); }
+  .label.small { font: 500 12px Inter, sans-serif; fill: var(--muted); }
+  .status { font: 400 12px "JetBrains Mono", monospace; fill: var(--dim); transition: fill .4s; }
+  .status.working { fill: var(--cyan); }
+  .status.done { fill: #b9c1ea; }
+  .status.error { fill: var(--amber); }
+  .status.ok { fill: var(--green); }
+  .status.live { fill: var(--core); }
+  .turn-tag { font: 500 11px "JetBrains Mono", monospace; fill: var(--dim); letter-spacing: .06em; }
+
+  .bottom { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; margin-top: 8px; }
+  .panel { background: var(--panel); border: 1px solid var(--panel-border); border-radius: 16px; padding: 16px 18px; backdrop-filter: blur(6px); }
+  .panel h2 { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: #c9cdf0; letter-spacing: .02em; }
+  #log { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 260px; overflow: auto; }
+  #log li { display: grid; grid-template-columns: 54px 1fr auto; gap: 10px; align-items: baseline; font-size: 13px; color: #c9cdf0; animation: rise .35s ease-out; }
+  #log li .t { font: 400 11px "JetBrains Mono", monospace; color: var(--dim); }
+  #log li .ms { font: 400 11px "JetBrains Mono", monospace; color: var(--dim); }
+  #log li.cyan b { color: var(--cyan); } #log li.amber b { color: var(--amber); } #log li.green b { color: var(--green); } #log li.core b { color: var(--core); }
+  #log li b { font-weight: 600; color: var(--text); }
+  @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .facts { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; font-size: 13px; }
+  .facts dt { color: var(--muted); }
+  .facts dd { margin: 0; color: var(--text); }
+  .note { margin: 12px 0 0; font-size: 12px; color: var(--dim); line-height: 1.5; }
+
+  .done-banner {
+    position: absolute; right: 0; top: 0; padding: 8px 14px; border-radius: 999px; font-size: 13px; font-weight: 600;
+    color: #2a1306; background: var(--core); box-shadow: 0 0 30px rgba(255, 138, 76, .45);
+    opacity: 0; transform: translateY(-6px); transition: opacity .5s, transform .5s;
+  }
+  .done-banner.show { opacity: 1; transform: none; }
+
+  @media (max-width: 760px) {
+    main { padding: 28px 16px 48px; }
+    .bottom { grid-template-columns: 1fr; }
+    .label.small, .status, .turn-tag { display: none; }
+    .label { font-size: 22px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .star, .flow, .node circle.ring { animation: none !important; }
+  }
+</style>
+</head>
+<body>
+<div id="stars" aria-hidden="true"></div>
+<main>
+  <header>
+    <div>
+      <div class="brand"><b>Awaaz.fm</b> · Pakistan's first AI-run FM show generator — in natural Urdu</div>
+      <h1>One goal: the next FM show</h1>
+      <p class="sub">Watch the Program Director agent fan out to its tools in parallel, merge what they find, catch its own mistakes at the station rules check, and put the show on air.</p>
+      <div class="chips">
+        <span class="chip">1 agent · Gemini 3.8 Flash</span>
+        <span class="chip">4 tools in parallel</span>
+        <span class="chip">Self-correcting</span>
+        <span class="chip">Voiced in Urdu</span>
+      </div>
+    </div>
+    <div class="controls">
+      <button id="replay" type="button">Replay</button>
+      <button id="speed" type="button" aria-pressed="false">2× speed</button>
+      <button id="loop" type="button" aria-pressed="true">Loop</button>
+    </div>
+  </header>
+
+  <div class="stage">
+    <div class="done-banner" id="banner" role="status">Show ready · 5:00 · on air</div>
+    <svg id="flow" viewBox="0 0 1200 520" role="img" aria-labelledby="svgTitle">
+      <title id="svgTitle">The Program Director agent calls four tools in parallel, writes the script, passes the rules check and goes on air.</title>
+      <defs>
+        <filter id="glow" x="-200%" y="-200%" width="500%" height="500%">
+          <feGaussianBlur stdDeviation="4" result="b" />
+          <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+        </filter>
+        <linearGradient id="mainFade" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#c4ccff" stop-opacity="0.05" />
+          <stop offset=".15" stop-color="#c4ccff" stop-opacity="0.35" />
+          <stop offset=".85" stop-color="#c4ccff" stop-opacity="0.35" />
+          <stop offset="1" stop-color="#c4ccff" stop-opacity="0.08" />
+        </linearGradient>
+      </defs>
+      <g id="rails"></g>
+      <g id="flows"></g>
+      <g id="trails"></g>
+      <g id="nodes"></g>
+      <g id="photons"></g>
+    </svg>
+  </div>
+
+  <div class="bottom">
+    <section class="panel" aria-labelledby="logHeading">
+      <h2 id="logHeading">What the agent is doing</h2>
+      <ol id="log" aria-live="polite"></ol>
+    </section>
+    <section class="panel" aria-labelledby="factsHeading">
+      <h2 id="factsHeading">This run</h2>
+      <dl class="facts">
+        <dt>Station</dt><dd>FM 100 Pakistan · Karachi</dd>
+        <dt>Host</dt><dd>RJ Haseeb (ElevenLabs v4)</dd>
+        <dt>Tool calls</dt><dd id="factCalls">0</dd>
+        <dt>Reasoning turns</dt><dd id="factTurns">0</dd>
+        <dt>Drafts fixed</dt><dd id="factFixed">0</dd>
+      </dl>
+      <p class="note">Timings on the right of each line are from a real run. The animation compresses them; the news search really takes the longest because it is a live Google Search.</p>
+    </section>
+  </div>
+</main>
+
+<script>
+(() => {
+  const NS = "http://www.w3.org/2000/svg";
+  const $ = (id) => document.getElementById(id);
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // ---- Starfield --------------------------------------------------------
+  const stars = $("stars");
+  for (let i = 0; i < 90; i++) {
+    const s = document.createElement("span");
+    const size = Math.random() < 0.85 ? 1 + Math.random() * 1.2 : 2 + Math.random() * 1.5;
+    s.className = "star";
+    s.style.cssText = `left:${Math.random() * 100}%;top:${Math.random() * 100}%;width:${size}px;height:${size}px;` +
+      `--o:${(0.25 + Math.random() * 0.6).toFixed(2)};--d:${(3 + Math.random() * 5).toFixed(1)}s;--delay:-${(Math.random() * 6).toFixed(1)}s`;
+    stars.appendChild(s);
+  }
+
+  // ---- Geometry ---------------------------------------------------------
+  const MID = 260;
+  const N = {
+    brief:    { x: 40,   y: MID, name: "Generate show", sub: "pressed by the producer", labelAbove: true },
+    director: { x: 250,  y: MID, name: "Program Director", sub: "the agent · Gemini", labelBelow: true },
+    weather:  { x: 540,  y: 62,  name: "Live weather", sub: "Open-Meteo" },
+    news:     { x: 540,  y: 178, name: "Today's local news", sub: "Gemini + Google Search" },
+    songs:    { x: 540,  y: 342, name: "Song library", sub: "rotation rules" },
+    sponsors: { x: 540,  y: 458, name: "Sponsor bookings", sub: "daypart rules" },
+    writer:   { x: 820,  y: MID, name: "Writes Urdu script", sub: "same agent", labelBelow: true },
+    rules:    { x: 950,  y: MID, name: "Rules check", sub: "validator", labelAbove: true },
+    voice:    { x: 1070, y: MID, name: "Voice", sub: "aerab + ElevenLabs", labelBelow: true },
+    onair:    { x: 1170, y: MID, name: "On air", sub: "", labelAbove: true, core: true },
+  };
+  const TOOLS = ["weather", "news", "songs", "sponsors"];
+
+  const curve = (a, b) => {
+    const dx = (b.x - a.x) * 0.5;
+    return `M${a.x} ${a.y} C ${a.x + dx} ${a.y}, ${b.x - dx} ${b.y}, ${b.x} ${b.y}`;
+  };
+  const line = (a, b) => `M${a.x} ${a.y} L ${b.x} ${b.y}`;
+
+  const PATHS = {
+    "brief-director": line(N.brief, N.director),
+    "writer-rules": line(N.writer, N.rules),
+    "rules-voice": line(N.rules, N.voice),
+    "voice-onair": line(N.voice, N.onair),
+    // Rejected draft goes back to the song library (arc below the main rail)
+    "rules-songs": `M${N.rules.x} ${N.rules.y} C ${N.rules.x} 420, ${N.songs.x + 200} ${N.songs.y + 90}, ${N.songs.x} ${N.songs.y}`,
+  };
+  TOOLS.forEach((t) => {
+    PATHS[`director-${t}`] = curve(N.director, N[t]);
+    PATHS[`${t}-writer`] = curve(N[t], N.writer);
+  });
+
+  const el = (tag, attrs, parent) => {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    parent && parent.appendChild(e);
+    return e;
+  };
+
+  const rails = {}, flows = {};
+  for (const [id, d] of Object.entries(PATHS)) {
+    const isMain = ["brief-director", "writer-rules", "rules-voice", "voice-onair"].includes(id);
+    rails[id] = el("path", { d, class: "rail" + (id === "rules-songs" ? " return" : ""), ...(isMain ? { stroke: "url(#mainFade)" } : {}) }, $("rails"));
+    flows[id] = el("path", { d, class: "flow" }, $("flows"));
+  }
+
+  const nodes = {};
+  for (const [id, n] of Object.entries(N)) {
+    const g = el("g", { class: "node" + (n.core ? " core" : "") }, $("nodes"));
+    el("circle", { class: "ring", cx: n.x, cy: n.y, r: n.core ? 7 : 5 }, g);
+    el("circle", { class: "dot", cx: n.x, cy: n.y, r: n.core ? 7 : 5 }, g);
+    const below = n.labelBelow;
+    const above = n.labelAbove;
+    const anchor = id === "brief" ? "start" : id === "onair" ? "end" : "middle";
+    const tx = id === "brief" ? n.x - 6 : id === "onair" ? n.x + 6 : n.x;
+    const nameY = below ? n.y + 32 : above ? n.y - (n.sub ? 40 : 22) : n.y - 30;
+    el("text", { class: "label", x: tx, y: nameY, "text-anchor": anchor }, g).textContent = n.name;
+    if (n.sub) el("text", { class: "label small", x: tx, y: nameY + 17, "text-anchor": anchor }, g).textContent = n.sub;
+    const status = el("text", { class: "status", x: tx, y: below ? n.y + 70 : above ? nameY - 24 : n.y + 26, "text-anchor": anchor }, g);
+    nodes[id] = { g, status };
+  }
+  const turnTag = el("text", { class: "turn-tag", x: N.director.x, y: N.director.y - 20, "text-anchor": "middle" }, $("nodes"));
+
+  // ---- Animation primitives --------------------------------------------
+  let speed = 1, runId = 0, loop = true;
+  const live = () => runId;
+  const wait = (ms, id) => new Promise((res, rej) => setTimeout(() => (id === runId ? res() : rej("cancelled")), ms / speed));
+  const ease = (t) => 1 - Math.pow(1 - t, 3) * (1 - 0.15 * t); // fast start, soft landing
+
+  function photon(pathId, { color = "var(--cyan)", dur = 800, id }) {
+    const path = rails[pathId];
+    const L = path.getTotalLength();
+    const trail = el("path", { d: path.getAttribute("d"), class: "trail", stroke: color }, $("trails"));
+    const dot = el("circle", { r: 3.4, fill: color, filter: "url(#glow)" }, $("photons"));
+    const TRAIL = 70;
+    return new Promise((res, rej) => {
+      const start = performance.now();
+      const frame = (now) => {
+        if (id !== runId) { trail.remove(); dot.remove(); return rej("cancelled"); }
+        const t = Math.min(1, ((now - start) * speed) / dur);
+        const pos = ease(t) * L;
+        const p = path.getPointAtLength(pos);
+        dot.setAttribute("cx", p.x); dot.setAttribute("cy", p.y);
+        const seg = Math.min(TRAIL, pos);
+        trail.setAttribute("stroke-dasharray", `${seg} ${L + TRAIL}`);
+        trail.setAttribute("stroke-dashoffset", `${-(pos - seg)}`);
+        trail.setAttribute("stroke-opacity", (0.9 * (1 - t * 0.6)).toFixed(2));
+        if (t < 1) return requestAnimationFrame(frame);
+        dot.remove();
+        trail.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500 }).onfinish = () => trail.remove();
+        path.classList.add("lit");
+        res();
+      };
+      requestAnimationFrame(frame);
+    });
+  }
+
+  const setNode = (id, state, text) => {
+    const n = nodes[id];
+    n.g.classList.remove("working", "done", "error", "ok", "live");
+    if (state) n.g.classList.add(state);
+    n.status.setAttribute("class", "status" + (state ? " " + state : ""));
+    if (text !== undefined) n.status.textContent = text;
+  };
+  const flowing = (ids, on) => ids.forEach((i) => flows[i].classList.toggle("on", on));
+
+  const t0 = { v: 0 };
+  const log = (html, tone = "", ms = "") => {
+    const li = document.createElement("li");
+    li.className = tone;
+    const secs = ((performance.now() - t0.v) / 1000 * speed).toFixed(1);
+    li.innerHTML = `<span class="t">${secs}s</span><span>${html}</span><span class="ms">${ms}</span>`;
+    $("log").appendChild(li);
+    $("log").scrollTop = $("log").scrollHeight;
+  };
+  const facts = { calls: 0, turns: 0, fixed: 0 };
+  const bump = (k) => { facts[k]++; $("fact" + k[0].toUpperCase() + k.slice(1)).textContent = facts[k]; };
+  const turn = (n) => { turnTag.textContent = `TURN ${n}`; bump("turns"); };
+
+  function reset() {
+    Object.values(rails).forEach((r) => r.classList.remove("lit"));
+    Object.values(flows).forEach((f) => f.classList.remove("on"));
+    Object.keys(nodes).forEach((k) => setNode(k, "", ""));
+    $("trails").innerHTML = ""; $("photons").innerHTML = ""; $("log").innerHTML = "";
+    $("banner").classList.remove("show");
+    turnTag.textContent = "";
+    Object.assign(facts, { calls: 0, turns: 0, fixed: 0 });
+    ["factCalls", "factTurns", "factFixed"].forEach((i) => ($(i).textContent = "0"));
+  }
+
+  // ---- The run (scripted from a real agent run) -------------------------
+  const TOOL_RUNS = {
+    weather:  { work: 900,  done: "22°C · clear sky",      real: "1.2s",  log: "<b>Live weather</b> — Karachi 22°C, clear sky" },
+    news:     { work: 3600, done: "4 items · 5 sources",   real: "18.8s", log: "<b>Local news</b> — 4 items from 5 web sources (Google Search)" },
+    songs:    { work: 350,  done: "6 songs available",     real: "1ms",   log: "<b>Song library</b> — 6 songs available" },
+    sponsors: { work: 350,  done: "3 of 7 eligible",       real: "1ms",   log: "<b>Sponsor bookings</b> — night daypart: foodpanda, Zong, Bykea" },
+  };
+
+  async function run() {
+    const id = ++runId;
+    reset();
+    t0.v = performance.now();
+    try {
+      await wait(500, id);
+      setNode("brief", "done", "");
+      log("<b>Producer pressed Generate show</b> — FM 100 Pakistan, Karachi, host RJ Haseeb", "core");
+      await photon("brief-director", { dur: 900, id, color: "var(--core)" });
+
+      turn(1);
+      setNode("director", "working", "planning…");
+      log("<b>Program Director</b> plans the show and calls 4 tools at once", "cyan");
+      await wait(800, id);
+      setNode("director", "done", "4 tool calls in parallel");
+
+      // Fan out: all four tools run at the same time; the script waits for all of them.
+      await Promise.all(TOOLS.map(async (t, i) => {
+        const r = TOOL_RUNS[t];
+        await wait(i * 90, id);
+        await photon(`director-${t}`, { dur: 750, id });
+        bump("calls");
+        setNode(t, "working", "working…");
+        flowing([`director-${t}`], true);
+        await wait(r.work, id);
+        flowing([`director-${t}`], false);
+        setNode(t, "done", r.done);
+        log(r.log, "", r.real);
+        await photon(`${t}-writer`, { dur: 750, id });
+      }));
+
+      turn(2);
+      setNode("writer", "working", "writing in Urdu…");
+      log("<b>Writes the Urdu script</b> for RJ Haseeb using what the tools found", "cyan");
+      await wait(1700, id);
+      setNode("writer", "done", "draft 1");
+      await photon("writer-rules", { dur: 600, id });
+      bump("calls");
+      setNode("rules", "working", "checking…");
+      await wait(450, id);
+      setNode("rules", "error", "rejected · 2 issues");
+      log("<b>Rules check rejected draft 1</b> — a song repeats last show's rotation; block too long", "amber", "1ms");
+
+      // Self-correction: back to the song library for a fresh pick.
+      turn(3);
+      setNode("director", "working", "fixing the draft…");
+      await photon("rules-songs", { dur: 1200, id, color: "var(--amber)" });
+      bump("calls");
+      setNode("songs", "working", "re-picking…");
+      await wait(500, id);
+      setNode("songs", "done", "2 blocked by rotation");
+      log("<b>Song library</b> — picks fresh songs, 2 blocked by rotation", "", "0ms");
+      await photon("songs-writer", { dur: 700, id });
+
+      turn(4);
+      setNode("writer", "working", "rewriting…");
+      log("<b>Rewrites the script</b> to fit 5 minutes", "cyan");
+      await wait(1100, id);
+      setNode("writer", "done", "draft 2");
+      setNode("director", "done", "done in 4 turns");
+      await photon("writer-rules", { dur: 600, id });
+      bump("calls"); bump("fixed");
+      setNode("rules", "working", "checking…");
+      await wait(450, id);
+      setNode("rules", "ok", "accepted · 300s");
+      log("<b>Accepted</b> — 300s block passed all station rules", "green", "1ms");
+
+      await photon("rules-voice", { dur: 600, id, color: "var(--green)" });
+      setNode("voice", "working", "voicing in Urdu…");
+      log("<b>Voice</b> — Gemini adds aerab, ElevenLabs voices RJ Haseeb in Urdu", "cyan");
+      await wait(1500, id);
+      setNode("voice", "done", "3 clips ready");
+      await photon("voice-onair", { dur: 700, id, color: "var(--core)" });
+      setNode("onair", "live", "5:00 · 5 segments");
+      $("banner").classList.add("show");
+      log("<b>Show is on air</b> — 5 segments, 5:00", "core");
+
+      if (loop) { await wait(6000, id); run(); }
+    } catch (e) {
+      if (e !== "cancelled") console.error(e);
+    }
+  }
+
+  function showFinalState() {
+    reset();
+    Object.values(rails).forEach((r) => r.classList.add("lit"));
+    ["brief", "director", "weather", "news", "songs", "sponsors", "writer", "voice"].forEach((k) => setNode(k, "done", ""));
+    setNode("rules", "ok", "accepted · 300s");
+    setNode("onair", "live", "5:00 · 5 segments");
+    $("banner").classList.add("show");
+  }
+
+  $("replay").onclick = () => run();
+  $("speed").onclick = (e) => {
+    speed = speed === 1 ? 2 : 1;
+    e.currentTarget.setAttribute("aria-pressed", String(speed === 2));
+  };
+  $("loop").onclick = (e) => {
+    loop = !loop;
+    e.currentTarget.setAttribute("aria-pressed", String(loop));
+  };
+
+  if (reduceMotion) showFinalState(); else run();
+})();
+</script>
+</body>
+</html>

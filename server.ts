@@ -640,6 +640,7 @@ app.post("/api/generate-rundown/stream", async (req, res) => {
     const rundown = await runProgramDirector(ai, process.env.GEMINI_MODEL || "gemini-3.8-flash", input, {
       deadlineMs: Number(process.env.GEMINI_TIMEOUT_MS) || 180000,
       onThinking: turn => send({ type: "thinking", turn }),
+      onToolStart: (turn, tool) => send({ type: "tool_start", turn, tool }),
       onStep: step => send({ type: "step", step }),
       signal: cancel.signal,
     });

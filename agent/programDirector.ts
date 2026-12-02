@@ -253,6 +253,8 @@ export async function runProgramDirector(
     deadlineMs: number;
     onStep?: (step: AgentTraceStep) => void;
     onThinking?: (turn: number) => void;
+    /** A tool call started; tools of one turn run in parallel. */
+    onToolStart?: (turn: number, tool: string) => void;
     /** Aborts the run (e.g. the producer pressed Stop); nothing is committed to rotation. */
     signal?: AbortSignal;
   }
@@ -300,40 +302,44 @@ export async function runProgramDirector(
       hostGender: input.host.gender,
       signal: opts.signal,
     };
+    // Tools of one turn run in parallel; each step is reported the moment it finishes.
     const results = await Promise.all(
       calls.map(async call => {
         const t0 = Date.now();
+        opts.onToolStart?.(turn, call.name!);
         let result: any;
         try {
           result = await runTool(call.name!, call.args ?? {}, ctx);
         } catch (err: any) {
           result = { error: err?.message || String(err) };
         }
-        return { call, result, ms: Date.now() - t0 };
+        const ms = Date.now() - t0;
+        if (!opts.signal?.aborted) {
+          record({
+            turn,
+            tool: call.name!,
+            args: call.name === "submit_rundown" ? `${(call.args as any)?.segments?.length ?? 0} segments` : summarize(call.args, 160),
+            resultSummary: describeResult(call.name!, result),
+            ok: !result?.error && result?.ok !== false,
+            ms,
+            errors: call.name === "submit_rundown" && !result?.ok ? result?.errors : undefined,
+            sources: call.name === "get_local_news" ? result?.sources : undefined,
+          });
+        }
+        return { call, result };
       })
     );
-    // Stopped while tools ran: don't record or commit anything from this turn.
+    // Stopped while tools ran: don't commit anything from this turn.
     opts.signal?.throwIfAborted();
 
     let accepted: DraftRundown | null = null;
-    for (const { call, result, ms } of results) {
+    for (const { call, result } of results) {
       const ok = !result?.error && result?.ok !== false;
       if (call.name === "get_weather" && ok) {
         liveWeather = `${Math.round(result.temperatureC)}°C, ${result.condition} (feels like ${Math.round(result.feelsLikeC)}°C, humidity ${result.humidityPct}%)`;
       }
       if (call.name === "get_local_news" && ok) newsTopic = summarize(result.headlines, 160);
       if (call.name === "submit_rundown" && result?.ok) accepted = call.args as unknown as DraftRundown;
-
-      record({
-        turn,
-        tool: call.name!,
-        args: call.name === "submit_rundown" ? `${(call.args as any)?.segments?.length ?? 0} segments` : summarize(call.args, 160),
-        resultSummary: describeResult(call.name!, result),
-        ok,
-        ms,
-        errors: call.name === "submit_rundown" && !result?.ok ? result?.errors : undefined,
-        sources: call.name === "get_local_news" ? result?.sources : undefined,
-      });
     }
 
     if (accepted) {

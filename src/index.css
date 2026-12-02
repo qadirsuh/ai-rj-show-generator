@@ -29,3 +29,62 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #334155;
 }
+
+/* ---------------------------------------------------------------------------
+   Agent flow map (src/components/AgentFlowGraph.tsx)
+   --------------------------------------------------------------------------- */
+.af-root {
+  --af-cyan: #5fd4ff;
+  --af-amber: #ffb547;
+  --af-green: #4ee3a0;
+  --af-core: #ff8a4c;
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid rgba(150, 160, 230, 0.12);
+  background:
+    radial-gradient(60% 55% at 26% 45%, rgba(98, 84, 178, 0.26), transparent 70%),
+    radial-gradient(45% 45% at 80% 20%, rgba(70, 90, 180, 0.18), transparent 70%),
+    linear-gradient(180deg, #12163a, #080a18);
+  padding: 8px 12px 4px;
+}
+.af-stars { position: absolute; inset: 0; pointer-events: none; }
+.af-stars span { position: absolute; border-radius: 50%; background: #cdd6ff; opacity: var(--o); animation: af-twinkle var(--d) ease-in-out infinite; }
+@keyframes af-twinkle { 50% { opacity: calc(var(--o) * 0.25); } }
+.af-svg { position: relative; display: block; width: 100%; height: auto; overflow: visible; }
+.af-rail { fill: none; stroke: rgba(196, 204, 255, 0.14); stroke-width: 1.2; transition: stroke .6s; }
+.af-rail.af-lit { stroke: rgba(196, 204, 255, 0.42); }
+.af-flow { fill: none; stroke: var(--af-cyan); stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 18 90; opacity: 0; transition: opacity .4s; animation: af-flow 1.6s linear infinite; }
+.af-flow.af-on { opacity: .7; }
+@keyframes af-flow { to { stroke-dashoffset: -108; } }
+.af-trail { fill: none; stroke-width: 2.2; stroke-linecap: round; }
+.af-node .af-dot { fill: #1b2050; stroke: rgba(200, 208, 255, 0.55); stroke-width: 1.2; transition: fill .4s, stroke .4s; }
+.af-node .af-ring { fill: none; stroke: var(--af-cyan); stroke-width: 1.2; opacity: 0; transform-box: fill-box; transform-origin: center; }
+.af-node.af-working .af-dot { fill: #12304a; stroke: var(--af-cyan); }
+.af-node.af-working .af-ring { animation: af-ping 1.1s ease-out infinite; }
+.af-node.af-done .af-dot { fill: #c9d3ff; stroke: #e8ecff; }
+.af-node.af-error .af-dot { fill: #4a3210; stroke: var(--af-amber); }
+.af-node.af-error .af-ring { stroke: var(--af-amber); animation: af-ping .9s ease-out 2; }
+.af-node.af-ok .af-dot { fill: var(--af-green); stroke: #b8ffe0; }
+.af-node.af-core .af-dot { fill: #2a1d22; stroke: rgba(255, 170, 120, 0.6); }
+.af-node.af-core.af-live .af-dot { fill: var(--af-core); stroke: #ffd2b8; filter: url(#af-glow); }
+.af-node.af-core.af-live .af-ring { stroke: var(--af-core); animation: af-ping 1.6s ease-out infinite; }
+@keyframes af-ping { 0% { transform: scale(1); opacity: .9; } 100% { transform: scale(3.2); opacity: 0; } }
+.af-label { font: 600 14px Inter, system-ui, sans-serif; fill: #e8eaf6; }
+.af-label.af-small { font: 500 12px Inter, system-ui, sans-serif; fill: #8f95b8; }
+.af-status { font: 400 12px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #5b6188; transition: fill .4s; }
+.af-status.af-working { fill: var(--af-cyan); }
+.af-status.af-done { fill: #b9c1ea; }
+.af-status.af-error { fill: var(--af-amber); }
+.af-status.af-ok { fill: var(--af-green); }
+.af-status.af-live { fill: var(--af-core); }
+.af-turn { font: 500 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #5b6188; letter-spacing: .06em; }
+.af-halted .af-svg { opacity: .45; filter: saturate(.4); transition: opacity .5s; }
+.af-halted .af-ring, .af-halted .af-flow { animation: none; opacity: 0; }
+@media (max-width: 640px) {
+  /* Too small to read on phones: the map stays as a picture, the step list below carries the details. */
+  .af-label, .af-status, .af-turn { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .af-stars span, .af-flow, .af-node .af-ring { animation: none !important; }
+}

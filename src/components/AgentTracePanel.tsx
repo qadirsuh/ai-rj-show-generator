@@ -4,6 +4,7 @@ import {
   Loader2, ChevronDown, ChevronUp, ExternalLink, AlertTriangle, Wrench, CircleStop,
 } from "lucide-react";
 import { AgentTraceStep } from "../types";
+import { AgentFlowGraph, FlowEvent, VoiceStatus } from "./AgentFlowGraph";
 
 const TOOL_META: Record<string, { label: string; Icon: React.ComponentType<{ className?: string }> }> = {
   get_weather: { label: "Checked live weather", Icon: CloudSun },
@@ -21,10 +22,21 @@ interface AgentTracePanelProps {
   fallbackReason?: string | null;
   /** The producer stopped this run. */
   stopped?: boolean;
+  /** Live events for the animated map; runKey changes per run. */
+  flowEvents: FlowEvent[];
+  runKey: number;
+  voiceStatus: VoiceStatus;
 }
 
-export function AgentTracePanel({ steps, isRunning, thinkingTurn, startedAt, fallbackReason, stopped }: AgentTracePanelProps) {
+export function AgentTracePanel({
+  steps, isRunning, thinkingTurn, startedAt, fallbackReason, stopped, flowEvents, runKey, voiceStatus,
+}: AgentTracePanelProps) {
   const [expanded, setExpanded] = useState(true);
+  // The map tells the story at a glance; the step-by-step list is one click away
+  // (open by default on phones, where the map's labels are hidden).
+  const [showDetails, setShowDetails] = useState(
+    () => typeof window !== "undefined" && window.matchMedia?.("(max-width: 640px)").matches
+  );
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
@@ -78,8 +90,23 @@ export function AgentTracePanel({ steps, isRunning, thinkingTurn, startedAt, fal
       </button>
 
       {expanded && (
+        <div className="px-5 pb-3">
+          <AgentFlowGraph runKey={runKey} events={flowEvents} voiceStatus={voiceStatus} />
+          <button
+            type="button"
+            onClick={() => setShowDetails(d => !d)}
+            aria-expanded={showDetails}
+            className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-slate-200 transition"
+          >
+            {showDetails ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            {showDetails ? "Hide step details" : `Step details (${steps.length})`}
+          </button>
+        </div>
+      )}
+
+      {expanded && (showDetails || stopped || fallbackReason) && (
         <ol className="px-5 pb-5 space-y-2">
-          {steps.map((step, i) => {
+          {showDetails && steps.map((step, i) => {
             const meta = TOOL_META[step.tool] ?? { label: step.tool, Icon: Wrench };
             const rejected = step.tool === "submit_rundown" && !step.ok;
             const accepted = step.tool === "submit_rundown" && step.ok;
@@ -139,7 +166,7 @@ export function AgentTracePanel({ steps, isRunning, thinkingTurn, startedAt, fal
             );
           })}
 
-          {isRunning && (
+          {showDetails && isRunning && (
             <li className="border border-dashed border-cyan-500/30 rounded-lg px-3 py-2.5 flex items-center gap-2.5 text-xs text-cyan-200">
               <Loader2 className="w-4 h-4 animate-spin shrink-0" />
               {thinkingTurn && thinkingTurn > 1 && steps.some(s => s.tool === "get_sponsor_bookings")
