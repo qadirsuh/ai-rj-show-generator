@@ -27,7 +27,7 @@ export async function loadStationForRun() {
 // Correct Urdu spellings so the model never has to guess how to write names in Nastaliq.
 const URDU_NAMES: Record<string, { title?: string; artist?: string; sponsor?: string }> = {
   "song-tajdar-e-haram": { title: "تاجدارِ حرم", artist: "عاطف اسلم" },
-  "song-afreen": { title: "آفریں آفریں", artist: "راحت فتح علی خان اور مومنہ مستحسن" },
+  "song-afreen": { title: "آفرین آفرین", artist: "راحت فتح علی خان اور مومنہ مستحسن" },
   "song-pasoori": { title: "پسوڑی", artist: "علی سیٹھی اور شے گل" },
   "song-tu-jhoom": { title: "تو جھوم", artist: "عابدہ پروین اور نصیبو لال" },
   "song-kana-yaari": { title: "کنا یاری", artist: "کیفی خلیل، ایوا بی اور وہاب بگٹی" },
