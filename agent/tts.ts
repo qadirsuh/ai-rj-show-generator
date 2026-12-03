@@ -53,6 +53,11 @@ const PRONUNCIATIONS: Array<[RegExp, string]> = [
   [word("تاجدار حرم"), "تاج دارِ حَرَم"],
   [word("تاج دار حرم"), "تاج دارِ حَرَم"],
   [word("شے گل"), "شے گِل"],
+  // The aerab pass writes اَیف اَیم, which the voices read as "F IAM": keep FM plain.
+  [word("ایف ایم"), "ایف ایم"],
+  // ثنا is read with an Arabic "th" ("Thana"); سَنا sounds the same as the intended "Sana".
+  [word("ثناء"), "سَنا"],
+  [word("ثنا"), "سَنا"],
 ];
 
 export function fixPronunciation(text: string): string {
