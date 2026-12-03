@@ -203,7 +203,10 @@ export const ProducerDashboard: React.FC<ProducerDashboardProps> = ({ onGenerate
             <input id="input-city" required value={city} onChange={e => setCity(e.target.value)} className={inputClass} />
           </Field>
           <div className="space-y-1.5">
-            <span className="block text-xs font-medium text-slate-300">Host voice</span>
+            <div className="flex items-baseline justify-between gap-2 text-xs font-medium text-slate-300">
+              <span>Host voice</span>
+              <span id="voice-engine-label">Voice engine</span>
+            </div>
             <VoiceSelector compact />
           </div>
           <Field label="Show theme" hint="optional">

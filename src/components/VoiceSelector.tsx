@@ -74,7 +74,7 @@ export function VoiceSelector({ compact = false }: { compact?: boolean }) {
         <div
           id="voice-provider-switch"
           role="radiogroup"
-          aria-label="Voice provider"
+          aria-label="Voice engine"
           className={`inline-flex shrink-0 p-0.5 rounded-lg bg-slate-950 border transition ${
             failure ? "border-amber-400 ring-2 ring-amber-400/40 shadow-[0_0_16px_rgba(251,191,36,0.25)]" : "border-slate-800"
           }`}
