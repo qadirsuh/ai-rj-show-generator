@@ -7,6 +7,7 @@ import {
   toolDeclarations,
   runTool,
   commitRundown,
+  loadStationForRun,
   segmentDuration,
   currentDaypart,
   DraftRundown,
@@ -245,6 +246,26 @@ function hydrate(draft: DraftRundown, input: DirectorInput, liveWeather: string 
   };
 }
 
+/**
+ * Gemini sometimes answers "high demand" (503) or a short rate limit (429) during spikes.
+ * Retry a couple of times with a growing pause instead of failing the whole show.
+ */
+async function withGeminiRetry<T>(signal: AbortSignal | undefined, call: () => Promise<T>): Promise<T> {
+  const delays = [2000, 5000];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await call();
+    } catch (err: any) {
+      const text = `${err?.status ?? ""} ${err?.message ?? ""}`;
+      const busy = /\b(503|429)\b|UNAVAILABLE|high demand|RESOURCE_EXHAUSTED/i.test(text);
+      if (!busy || attempt >= delays.length || signal?.aborted) throw err;
+      console.warn(`[agent] Gemini busy, retrying in ${delays[attempt] / 1000}s…`);
+      await new Promise(r => setTimeout(r, delays[attempt]));
+      signal?.throwIfAborted();
+    }
+  }
+}
+
 export async function runProgramDirector(
   ai: GoogleGenAI,
   model: string,
@@ -267,6 +288,7 @@ export async function runProgramDirector(
     console.log(`[agent] turn ${step.turn} ${step.tool}${step.ok === false ? " ✗" : ""} (${step.ms}ms) ${step.resultSummary}`);
   };
 
+  await loadStationForRun(); // latest sponsor bookings + song rotation from the store
   const history: Content[] = [{ role: "user", parts: [{ text: userPrompt(input) }] }];
   let liveWeather: string | undefined;
   let newsTopic: string | undefined;
@@ -276,7 +298,7 @@ export async function runProgramDirector(
     if (Date.now() - startedAt > opts.deadlineMs) throw new Error(`Agent exceeded ${opts.deadlineMs / 1000}s deadline`);
     opts.onThinking?.(turn);
 
-    const response = await ai.models.generateContent({
+    const response = await withGeminiRetry(opts.signal, () => ai.models.generateContent({
       model,
       contents: history,
       config: {
@@ -286,7 +308,7 @@ export async function runProgramDirector(
         toolConfig: { functionCallingConfig: { mode: FunctionCallingConfigMode.ANY } },
         abortSignal: opts.signal,
       },
-    });
+    }));
 
     const modelContent = response.candidates?.[0]?.content;
     const calls = response.functionCalls ?? [];
@@ -343,7 +365,7 @@ export async function runProgramDirector(
     }
 
     if (accepted) {
-      commitRundown(accepted);
+      await commitRundown(accepted);
       const rundown = hydrate(accepted, input, liveWeather, newsTopic);
       return { ...rundown, host: input.host, agentTrace: trace };
     }

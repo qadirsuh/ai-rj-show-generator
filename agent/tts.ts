@@ -14,6 +14,52 @@ export class TtsError extends Error {
 }
 
 // ---------------------------------------------------------------------------
+// Pronunciation fixes
+// ---------------------------------------------------------------------------
+
+// Optional Urdu diacritics between letters, so a word still matches after the aerab pass.
+const D = "[\\u064B-\\u0652\\u0670]*";
+// Whole word only: not preceded or followed by another Arabic-script letter.
+const LETTER = "[\\u0621-\\u064A\\u066E-\\u06D3]";
+const word = (letters: string) =>
+  new RegExp(
+    `(?<!${LETTER}${D})` + letters.split("").map(ch => (ch === " " ? "\\s+" : ch + D)).join("") + `(?!${LETTER})`,
+    "g"
+  );
+
+/**
+ * Words the TTS voices mispronounce, respelled the way they are sung or said.
+ * Applied to every RJ line right before synthesis (after the aerab pass), so it also fixes
+ * shows saved before the catalog spelling changed.
+ */
+const PRONUNCIATIONS: Array<[RegExp, string]> = [
+  // "Afreen Afreen": آفریں (noon ghunna) is read as "afrain"; the zer + noon makes it "afreen".
+  [word("آفریں"), "آفرِین"],
+  [word("آفرین"), "آفرِین"],
+  // Singers and song titles, each spelling picked by ear on ElevenLabs v4 (Dec 2026).
+  // Plain entries strip any diacritics the aerab pass added (e.g. فَتْح was read "Fath").
+  [word("راحت فتح علی خان"), "راحت فتح علی خان"],
+  [word("عاطف اسلم"), "عاطف اسلم"],
+  [word("مومنہ مستحسن"), "مومِنہ مُستِحسن"],
+  [word("مستحسن"), "مُستِحسن"],
+  [word("پسوڑی"), "پسُوری"],
+  [word("پسوری"), "پسُوری"],
+  [word("تو جھوم"), "تُو جھُوم"],
+  [word("عابدہ پروین"), "عابِدہ پَروِین"],
+  [word("کنا یاری"), "کَنا یاری"],
+  [word("وہاب بگٹی"), "وہاب بُگٹی"],
+  [word("بگٹی"), "بُگٹی"],
+  [word("چھاپ تلک"), "چھاپ تِلک"],
+  [word("تاجدار حرم"), "تاج دارِ حَرَم"],
+  [word("تاج دار حرم"), "تاج دارِ حَرَم"],
+  [word("شے گل"), "شے گِل"],
+];
+
+export function fixPronunciation(text: string): string {
+  return PRONUNCIATIONS.reduce((t, [pattern, spoken]) => t.replace(pattern, spoken), text);
+}
+
+// ---------------------------------------------------------------------------
 // Aerab (diacritics) for Urdu
 // ---------------------------------------------------------------------------
 
@@ -159,7 +205,8 @@ export async function synthesize(opts: {
   upliftKey: string;
   aerab?: boolean;
 }): Promise<{ audio: Buffer; spokenText: string }> {
-  const spokenText = opts.aerab === false ? opts.text : await addUrduAerab(opts.ai, opts.text);
+  const withAerab = opts.aerab === false ? opts.text : await addUrduAerab(opts.ai, opts.text);
+  const spokenText = fixPronunciation(withAerab);
   const audio =
     opts.provider === "elevenlabs"
       ? await elevenLabsSynthesize(spokenText, opts.voice || DEFAULT_RJ_VOICE_KEY)

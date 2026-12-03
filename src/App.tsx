@@ -6,6 +6,7 @@ import { SegmentCard } from "./components/SegmentCard";
 import { ShowBlockRundown, RundownSegment, GenerateRequestPayload, MusicTrack, CommercialAd, AgentTraceStep, AgentStreamEvent } from "./types";
 import { AgentTracePanel } from "./components/AgentTracePanel";
 import type { FlowEvent, VoiceStatus } from "./components/AgentFlowGraph";
+import type { SavedShowSummary } from "../agent/store";
 import { 
   playVoiceTrackSpeech, 
   stopVoiceTrackSpeech, 
@@ -13,10 +14,14 @@ import {
   prefetchUpliftTTS,
   isUpliftTTSCached,
   subscribeToUpliftErrors,
+  switchTtsProvider,
+  TTS_PROVIDER_LABEL,
+  type UpliftErrorInfo,
   subscribeToTtsSettings,
-  getTtsSettings
+  getTtsSettings,
+  setTtsSettings
 } from "./components/AudioEngine";
-import { hostForVoice } from "./data/rjVoices";
+import { hostForVoice, RJ_VOICES, UPLIFT_HOST } from "./data/rjVoices";
 import { Layers, Info, AlertCircle, Sparkles, X, RefreshCw } from "lucide-react";
 
 export function App() {
@@ -26,6 +31,8 @@ export function App() {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [onAir, setOnAir] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  // Last voice failure: lets the banner offer a one-click switch to the other provider.
+  const [voiceFailure, setVoiceFailure] = useState<UpliftErrorInfo | null>(null);
   const [isNextUpliftConverted, setIsNextUpliftConverted] = useState<boolean>(false);
   const [agentSteps, setAgentSteps] = useState<AgentTraceStep[]>([]);
   const [agentThinkingTurn, setAgentThinkingTurn] = useState<number | null>(null);
@@ -36,6 +43,62 @@ export function App() {
   // The agent run in progress; aborting its controller cancels the request and the server-side agent.
   const runRef = useRef<{ controller: AbortController } | null>(null);
   const [agentStopped, setAgentStopped] = useState<boolean>(false);
+  // Saved shows (Firestore): the page opens on the latest one; recent ones can be reopened.
+  const [recentShows, setRecentShows] = useState<SavedShowSummary[]>([]);
+  const rundownRef = useRef(rundown);
+  rundownRef.current = rundown;
+  const refreshRecentShows = () =>
+    fetch("/api/shows?limit=8")
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => d?.shows && setRecentShows(d.shows))
+      .catch(() => undefined);
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/shows/latest")
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        const show: ShowBlockRundown | undefined = d?.show;
+        if (cancelled || !show?.segments?.length) return;
+        // Only if the producer hasn't started a new show in the meantime
+        if (runRef.current || rundownRef.current) return;
+        selectVoiceForShow(show);
+        setRundown(show);
+        setSelectedSegmentId(show.segments[0].id);
+      })
+      .catch(() => undefined);
+    refreshRecentShows();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // A saved show plays in the voice it was written for (name + gendered Urdu grammar).
+  const selectVoiceForShow = (show: ShowBlockRundown) => {
+    const host = show.host;
+    if (!host) return;
+    const current = getTtsSettings();
+    if (hostForVoice(current.provider, current.voice).name === host.name) return;
+    const voice = RJ_VOICES.find(v => v.name === host.name);
+    if (voice) setTtsSettings({ provider: "elevenlabs", voice: voice.key });
+    else if (host.name === UPLIFT_HOST.name) setTtsSettings({ provider: "uplift" });
+  };
+
+  const openSavedShow = async (id: string) => {
+    if (!id || id === rundown?.saved?.id) return;
+    try {
+      const res = await fetch(`/api/shows/${encodeURIComponent(id)}`);
+      const d = res.ok ? await res.json() : null;
+      if (!d?.show) throw new Error("Show not found");
+      stopAllAudioPlayback();
+      setActivePlayingSegmentId(null);
+      selectVoiceForShow(d.show);
+      setRundown(d.show);
+      setSelectedSegmentId(d.show.segments[0]?.id ?? null);
+    } catch (err: any) {
+      setError(`Could not open that show: ${err?.message || err}`);
+    }
+  };
+
   // Events for the animated agent map, a key that changes per run, and the voice synthesis status.
   const [flowEvents, setFlowEvents] = useState<FlowEvent[]>([]);
   const [runKey, setRunKey] = useState<number>(0);
@@ -63,6 +126,7 @@ export function App() {
   useEffect(() => {
     const unsubscribe = subscribeToUpliftErrors((err) => {
       setError(err.message);
+      setVoiceFailure(err);
       setActivePlayingSegmentId(null);
       setOnAir(false);
     });
@@ -135,6 +199,7 @@ export function App() {
       if (data.segments && data.segments.length > 0) {
         setSelectedSegmentId(data.segments[0].id);
         prefetchShowVoices(data);
+        refreshRecentShows();
       }
     } catch (err: any) {
       // Stopped by the producer (or replaced by a newer run): keep the current show, no fallback.
@@ -510,6 +575,14 @@ export function App() {
   };
 
   const formatLength = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.round(secs % 60)).padStart(2, "0")}`;
+  const timeAgo = (iso: string) => {
+    const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+    if (mins < 1) return "just now";
+    if (mins < 60) return `${mins} min ago`;
+    const hours = Math.round(mins / 60);
+    if (hours < 24) return `${hours} h ago`;
+    return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  };
   const voiceMismatch =
     rundown?.host && !isLoading && (rundown.host.name !== selectedHost.name || rundown.host.gender !== selectedHost.gender);
 
@@ -531,9 +604,24 @@ export function App() {
               <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-red-400" />
               <span className="break-words"><span className="font-medium text-red-100">Voice unavailable.</span> {error}</span>
             </span>
-            <button type="button" onClick={() => setError(null)} aria-label="Dismiss" className="shrink-0 p-0.5 rounded text-red-300 hover:text-white">
-              <X className="w-4 h-4" />
-            </button>
+            <span className="flex items-center gap-2 shrink-0">
+              {voiceFailure && voiceFailure.message === error && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    switchTtsProvider(voiceFailure.switchTo, rundown?.host);
+                    setError(null);
+                    setVoiceFailure(null);
+                  }}
+                  className="px-2.5 py-1 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-semibold transition"
+                >
+                  Switch to {TTS_PROVIDER_LABEL[voiceFailure.switchTo]}
+                </button>
+              )}
+              <button type="button" onClick={() => setError(null)} aria-label="Dismiss" className="p-0.5 rounded text-red-300 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </span>
           </div>
         )}
 
@@ -572,15 +660,37 @@ export function App() {
             {/* Show header */}
             <div className="space-y-3">
               <div>
-                <p className="text-xs text-slate-400">
-                  {rundown.stationConfig.stationName} · {rundown.stationConfig.city}
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-slate-400">
+                    {rundown.stationConfig.stationName} · {rundown.stationConfig.city}
+                  </p>
+                  {recentShows.length > 1 && (
+                    <label className="flex items-center gap-2 text-xs text-slate-400">
+                      <span>Recent shows</span>
+                      <select
+                        value={rundown.saved?.id ?? ""}
+                        onChange={e => openSavedShow(e.target.value)}
+                        className="max-w-[14rem] bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-slate-200 focus:outline-none focus:border-blue-500"
+                      >
+                        {!rundown.saved && <option value="">This show (not saved)</option>}
+                        {recentShows.map(s => (
+                          <option key={s.id} value={s.id}>
+                            {timeAgo(s.createdAt)} · {s.hostName ?? s.stationName} · {formatLength(s.totalDurationSeconds)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
                 <h2 id="show-heading" className="text-xl font-semibold text-white mt-0.5">{rundown.blockTitle}</h2>
                 <p className="text-sm text-slate-400 mt-1.5 max-w-3xl leading-relaxed">{rundown.producerSummary}</p>
               </div>
               <dl className="flex flex-wrap gap-2 text-xs">
                 {[
                   ["Length", formatLength(rundown.totalDurationSeconds)],
+                  ...(rundown.saved
+                    ? [["Saved", `${rundown.saved.backend === "firestore" ? "Firestore" : "this session"} · ${timeAgo(rundown.saved.createdAt)}`]]
+                    : []),
                   ["Host", rundown.host?.name ?? rundown.stationConfig.rjPersona.split(" - ")[0]],
                   ["Segments", String(rundown.segments.length)],
                   ...(rundown.stationConfig.currentWeather ? [["Weather", rundown.stationConfig.currentWeather.split(" (")[0]]] : []),

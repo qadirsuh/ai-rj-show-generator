@@ -6,7 +6,20 @@ import dotenv from "dotenv";
 import { runProgramDirector } from "./agent/programDirector";
 import { synthesize, ttsProviderStatus, TtsError } from "./agent/tts";
 import { findRjVoice, DEFAULT_RJ_VOICE_KEY, UPLIFT_HOST } from "./src/data/rjVoices";
-import type { AgentStreamEvent } from "./src/types";
+import type { AgentStreamEvent, ShowBlockRundown } from "./src/types";
+import { saveShow, listShows, getShow, storeStatus } from "./agent/store";
+
+/** Saves an accepted show and stamps where it was stored; never fails the request. */
+async function persistShow(rundown: ShowBlockRundown): Promise<ShowBlockRundown> {
+  try {
+    const id = await saveShow(rundown);
+    const { backend } = storeStatus();
+    return { ...rundown, saved: { id, backend: backend as "firestore" | "memory", createdAt: new Date().toISOString() } };
+  } catch (err: any) {
+    console.warn("[store] could not save show:", err?.message || err);
+    return rundown;
+  }
+}
 
 dotenv.config();
 
@@ -18,6 +31,16 @@ app.use(express.json());
 // Lazy Gemini client helper
 let aiClient: GoogleGenAI | null = null;
 function getGeminiClient(): GoogleGenAI | null {
+  // GEMINI_BACKEND=vertex: call Gemini through Vertex AI in the Google Cloud project (billed via
+  // Cloud Billing, so project credits apply; on Cloud Run it signs in as the service account).
+  if (process.env.GEMINI_BACKEND === "vertex") {
+    const project = process.env.GEMINI_VERTEX_PROJECT || process.env.FIRESTORE_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT;
+    if (!aiClient) {
+      aiClient = new GoogleGenAI({ vertexai: true, project, location: process.env.GEMINI_VERTEX_LOCATION || "global" });
+      console.log(`[gemini] using Vertex AI (project ${project})`);
+    }
+    return aiClient;
+  }
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return null;
   if (!aiClient) {
@@ -608,7 +631,7 @@ app.post("/api/generate-rundown", async (req, res) => {
     const rundown = await runProgramDirector(ai, process.env.GEMINI_MODEL || "gemini-3.8-flash", input, {
       deadlineMs: Number(process.env.GEMINI_TIMEOUT_MS) || 180000,
     });
-    return res.json(rundown);
+    return res.json(await persistShow(rundown));
   } catch (error: any) {
     console.error("Program Director agent error:", error);
     // Fallback to avoid failing the user request
@@ -644,7 +667,7 @@ app.post("/api/generate-rundown/stream", async (req, res) => {
       onStep: step => send({ type: "step", step }),
       signal: cancel.signal,
     });
-    send({ type: "done", rundown });
+    send({ type: "done", rundown: await persistShow(rundown) });
   } catch (error: any) {
     if (cancel.signal.aborted) {
       console.log("[agent] run cancelled by the client");
@@ -655,6 +678,30 @@ app.post("/api/generate-rundown/stream", async (req, res) => {
   }
   res.end();
 });
+
+// Saved shows (Firestore when configured)
+app.get("/api/store/status", (_req, res) => res.json(storeStatus()));
+
+app.get("/api/shows", async (req, res) => {
+  const limit = Math.min(Math.max(Number(req.query.limit) || 10, 1), 50);
+  res.json({ shows: await listShows(limit) });
+});
+
+app.get("/api/shows/latest", async (_req, res) => {
+  const show = await getShow();
+  res.json({ show: show ? withSaved(show) : null });
+});
+
+app.get("/api/shows/:id", async (req, res) => {
+  const show = await getShow(req.params.id);
+  if (!show) return res.status(404).json({ error: "Show not found" });
+  res.json({ show: withSaved(show) });
+});
+
+function withSaved(show: { id: string; rundown: ShowBlockRundown; createdAt: string }): ShowBlockRundown {
+  const { backend } = storeStatus();
+  return { ...show.rundown, saved: { id: show.id, backend: backend as "firestore" | "memory", createdAt: show.createdAt } };
+}
 
 // Quick preset suggestions endpoint
 app.get("/api/presets", (req, res) => {

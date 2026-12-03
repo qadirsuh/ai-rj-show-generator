@@ -1,0 +1,14 @@
+# Never upload secrets or local-only files to Cloud Build
+.env
+.env.*
+!.env.example
+.git/
+.gitignore
+node_modules/
+dist/
+submission/
+prototypes/
+scripts/
+*.log
+.DS_Store
+CLAUDE.md

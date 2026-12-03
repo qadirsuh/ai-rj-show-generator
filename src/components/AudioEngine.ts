@@ -1,4 +1,4 @@
-import { findRjVoice, DEFAULT_RJ_VOICE_KEY } from "../data/rjVoices";
+import { findRjVoice, DEFAULT_RJ_VOICE_KEY, RJ_VOICES, rjVoiceGender } from "../data/rjVoices";
 
 /**
  * Web Audio API synthesizer for studio broadcast SFX, radio sweepers, stingers, and audio beds.
@@ -396,10 +396,9 @@ export interface TtsSettings { provider: TtsProvider; voice: TtsVoice }
 const TTS_SETTINGS_KEY = "rj-tts-settings";
 let ttsSettings: TtsSettings = (() => {
   try {
+    // Every visit starts on ElevenLabs (Uplift is opt-in per session); the last ElevenLabs voice is kept.
     const saved = JSON.parse(localStorage.getItem(TTS_SETTINGS_KEY) || "null");
-    if (saved && (saved.provider === "uplift" || saved.provider === "elevenlabs")) {
-      return { provider: saved.provider, voice: findRjVoice(saved.voice) ? saved.voice : DEFAULT_RJ_VOICE_KEY };
-    }
+    if (saved && findRjVoice(saved.voice)) return { provider: "elevenlabs", voice: saved.voice };
   } catch (e) {}
   return { provider: "elevenlabs", voice: DEFAULT_RJ_VOICE_KEY };
 })();
@@ -435,10 +434,50 @@ function ttsRequest(cleanedText: string, settings: TtsSettings): Promise<Respons
 }
 
 export interface UpliftErrorInfo {
+  /** Plain-language message with what to do next (shown to the producer). */
   message: string;
   status?: number;
+  /** The provider's original error text. */
   raw?: string;
+  /** Provider that failed, and the one to switch to. */
+  provider: TtsProvider;
+  switchTo: TtsProvider;
   timestamp: number;
+}
+
+export const TTS_PROVIDER_LABEL: Record<TtsProvider, string> = { elevenlabs: "ElevenLabs", uplift: "Uplift" };
+const otherProvider = (p: TtsProvider): TtsProvider => (p === "uplift" ? "elevenlabs" : "uplift");
+
+/** Turns provider errors (402 out of credit, 401 bad key, 429 busy…) into a clear next step. */
+export function friendlyTtsError(raw: string, status: number | undefined, provider: TtsProvider): string {
+  const name = TTS_PROVIDER_LABEL[provider];
+  const other = TTS_PROVIDER_LABEL[otherProvider(provider)];
+  const code = status ?? Number(raw.match(/\((\d{3})\)/)?.[1]);
+  if (code === 402 || /payment required|quota|credit|insufficient|limit reached/i.test(raw)) {
+    return `${name} is out of credit${provider === "uplift" ? " on its free plan" : ""}. Switch to ${other} and play again.`;
+  }
+  if (code === 401 || code === 403 || /api key|unauthori[sz]ed|invalid key/i.test(raw)) {
+    return `${name} rejected the API key. Switch to ${other}, or check the key in .env.`;
+  }
+  if (code === 429) return `${name} is busy right now. Play again in a moment, or switch to ${other}.`;
+  if (/connection|failed to fetch|network/i.test(raw)) {
+    return `Couldn't reach ${name}. Check the connection and play again, or switch to ${other}.`;
+  }
+  return `${name} couldn't voice this segment. Play again, or switch to ${other}.`;
+}
+
+/**
+ * Switch the voice provider after a failure. For ElevenLabs, keep the show's host if the catalog
+ * has them (e.g. RJ Fareeha), otherwise a voice of the same gender, so the script still matches.
+ */
+export function switchTtsProvider(to: TtsProvider, host?: { name: string; gender: "male" | "female" }) {
+  if (to === "uplift") return setTtsSettings({ provider: "uplift" });
+  const voice =
+    (host && RJ_VOICES.find(v => v.name === host.name)) ||
+    (host && RJ_VOICES.find(v => rjVoiceGender(v) === host.gender)) ||
+    findRjVoice(ttsSettings.voice) ||
+    findRjVoice(DEFAULT_RJ_VOICE_KEY);
+  setTtsSettings({ provider: "elevenlabs", voice: voice!.key });
 }
 
 type UpliftErrorListener = (err: UpliftErrorInfo) => void;
@@ -451,11 +490,15 @@ export function subscribeToUpliftErrors(listener: UpliftErrorListener): () => vo
   };
 }
 
-export function emitUpliftError(info: { message: string; status?: number; raw?: string }) {
+/** Reports a voice failure to every listener; returns the plain-language message. */
+export function emitUpliftError(info: { message: string; status?: number; raw?: string; provider?: TtsProvider }): string {
+  const provider = info.provider ?? ttsSettings.provider;
   const errPayload: UpliftErrorInfo = {
-    message: info.message,
+    message: friendlyTtsError(info.message, info.status, provider),
     status: info.status,
-    raw: info.raw,
+    raw: info.raw ?? info.message,
+    provider,
+    switchTo: otherProvider(provider),
     timestamp: Date.now()
   };
   upliftErrorListeners.forEach((fn) => {
@@ -469,6 +512,7 @@ export function emitUpliftError(info: { message: string; status?: number; raw?: 
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("uplift-tts-error", { detail: errPayload }));
   }
+  return errPayload.message;
 }
 
 let activeMusicInterval: number | null = null;
@@ -503,7 +547,7 @@ export async function prefetchUpliftTTS(script: string, preferRomanUrdu = false)
           return data.audioData as string;
         } else {
           const errMsg = data.message || data.error || "Uplift AI prefetch failed";
-          emitUpliftError({ message: errMsg, status: response.status });
+          emitUpliftError({ message: errMsg, status: response.status, provider: ttsSnapshot.provider });
         }
       } else {
         let errMsg = `Uplift AI Error (${response.status})`;
@@ -511,11 +555,11 @@ export async function prefetchUpliftTTS(script: string, preferRomanUrdu = false)
           const errData = await response.json();
           errMsg = errData.message || errData.error || errMsg;
         } catch (e) {}
-        emitUpliftError({ message: errMsg, status: response.status });
+        emitUpliftError({ message: errMsg, status: response.status, provider: ttsSnapshot.provider });
       }
     } catch (err: any) {
       console.warn("Background Uplift AI prefetch exception:", err);
-      emitUpliftError({ message: `Uplift AI connection error: ${err.message || err}` });
+      emitUpliftError({ message: `connection error: ${err.message || err}`, provider: ttsSnapshot.provider });
     } finally {
       ttsFetchPromises.delete(cacheKey);
     }
@@ -1130,8 +1174,8 @@ export async function playUrduOrStandardVoiceTrack(
       if (currentHtmlAudio === audio) currentHtmlAudio = null;
       if (sessionId === currentPlaybackSessionId) {
         const errMsg = "Cached Uplift AI audio playback failed.";
-        emitUpliftError({ message: errMsg });
-        if (options?.onError) options.onError(errMsg);
+        const shown = emitUpliftError({ message: errMsg, provider: ttsSnapshot.provider });
+        if (options?.onError) options.onError(shown);
         if (options?.onEnd) options.onEnd();
       }
     };
@@ -1164,8 +1208,8 @@ export async function playUrduOrStandardVoiceTrack(
       console.warn("Cached audio playback error:", e);
       if (sessionId !== currentPlaybackSessionId) return;
       const errMsg = `Failed to play cached Uplift AI audio: ${e.message || e}`;
-      emitUpliftError({ message: errMsg });
-      if (options?.onError) options.onError(errMsg);
+      const shown = emitUpliftError({ message: errMsg, provider: ttsSnapshot.provider });
+      if (options?.onError) options.onError(shown);
       if (options?.onEnd) options.onEnd();
       return;
     }
@@ -1207,8 +1251,8 @@ export async function playUrduOrStandardVoiceTrack(
             if (currentHtmlAudio === audio) currentHtmlAudio = null;
             if (sessionId === currentPlaybackSessionId) {
               const errMsg = "Uplift AI audio element failed to decode/play audio stream.";
-              emitUpliftError({ message: errMsg });
-              if (options?.onError) options.onError(errMsg);
+              const shown = emitUpliftError({ message: errMsg, provider: ttsSnapshot.provider });
+              if (options?.onError) options.onError(shown);
               if (options?.onEnd) options.onEnd();
             }
           };
@@ -1238,8 +1282,8 @@ export async function playUrduOrStandardVoiceTrack(
           return;
         } else {
           const errMsg = data.message || data.error || "Uplift AI TTS generation failed.";
-          emitUpliftError({ message: errMsg, status: response.status });
-          if (options?.onError) options.onError(errMsg);
+          const shown = emitUpliftError({ message: errMsg, status: response.status, provider: ttsSnapshot.provider });
+          if (options?.onError) options.onError(shown);
           if (options?.onEnd) options.onEnd();
           return;
         }
@@ -1256,8 +1300,8 @@ export async function playUrduOrStandardVoiceTrack(
           } catch (e2) {}
         }
         console.error("Uplift AI returned error:", errMsg);
-        emitUpliftError({ message: errMsg, status: response.status });
-        if (options?.onError) options.onError(errMsg);
+        const shown = emitUpliftError({ message: errMsg, status: response.status, provider: ttsSnapshot.provider });
+        if (options?.onError) options.onError(shown);
         if (options?.onEnd) options.onEnd();
         return;
       }
@@ -1267,8 +1311,8 @@ export async function playUrduOrStandardVoiceTrack(
         return;
       }
       const errMsg = `Uplift AI Connection Error: ${e.message || e}`;
-      emitUpliftError({ message: errMsg });
-      if (options?.onError) options.onError(errMsg);
+      const shown = emitUpliftError({ message: errMsg, provider: ttsSnapshot.provider });
+      if (options?.onError) options.onError(shown);
       if (options?.onEnd) options.onEnd();
       return;
     }

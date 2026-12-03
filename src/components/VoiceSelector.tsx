@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ChevronDown } from "lucide-react";
-import { getTtsSettings, setTtsSettings, subscribeToTtsSettings, TtsSettings, TtsProvider } from "./AudioEngine";
+import {
+  getTtsSettings, setTtsSettings, subscribeToTtsSettings, subscribeToUpliftErrors, TtsSettings, TtsProvider, UpliftErrorInfo,
+} from "./AudioEngine";
 import { RJ_VOICES, RJ_VOICE_GROUPS, UPLIFT_HOST } from "../data/rjVoices";
 
 interface ProviderStatus {
@@ -17,8 +19,20 @@ const PROVIDERS: Array<{ id: TtsProvider; label: string }> = [
 export function VoiceSelector({ compact = false }: { compact?: boolean }) {
   const [settings, setSettings] = useState<TtsSettings>(getTtsSettings());
   const [status, setStatus] = useState<ProviderStatus | null>(null);
+  // The selected provider just failed (e.g. Uplift out of credit): highlight the switch until it changes.
+  const [failure, setFailure] = useState<UpliftErrorInfo | null>(null);
+  const providerRef = useRef(settings.provider);
 
-  useEffect(() => subscribeToTtsSettings(setSettings), []);
+  useEffect(
+    () =>
+      subscribeToTtsSettings(next => {
+        if (next.provider !== providerRef.current) setFailure(null);
+        providerRef.current = next.provider;
+        setSettings(next);
+      }),
+    []
+  );
+  useEffect(() => subscribeToUpliftErrors(err => err.provider === providerRef.current && setFailure(err)), []);
   useEffect(() => {
     fetch("/api/tts/status")
       .then(r => r.json())
@@ -57,7 +71,14 @@ export function VoiceSelector({ compact = false }: { compact?: boolean }) {
           </div>
         )}
 
-        <div role="radiogroup" aria-label="Voice provider" className="inline-flex shrink-0 p-0.5 rounded-lg bg-slate-950 border border-slate-800">
+        <div
+          id="voice-provider-switch"
+          role="radiogroup"
+          aria-label="Voice provider"
+          className={`inline-flex shrink-0 p-0.5 rounded-lg bg-slate-950 border transition ${
+            failure ? "border-amber-400 ring-2 ring-amber-400/40 shadow-[0_0_16px_rgba(251,191,36,0.25)]" : "border-slate-800"
+          }`}
+        >
           {PROVIDERS.map(p => (
             <button
               key={p.id}
@@ -66,7 +87,13 @@ export function VoiceSelector({ compact = false }: { compact?: boolean }) {
               aria-checked={settings.provider === p.id}
               onClick={() => setTtsSettings({ provider: p.id })}
               className={`px-2.5 rounded-md text-xs font-medium transition ${
-                settings.provider === p.id ? "bg-slate-700 text-white" : "text-slate-500 hover:text-slate-200"
+                settings.provider === p.id
+                  ? failure
+                    ? "bg-amber-950/60 text-amber-200 line-through decoration-amber-400/70"
+                    : "bg-slate-700 text-white"
+                  : failure?.switchTo === p.id
+                    ? "text-amber-300 animate-pulse hover:text-white"
+                    : "text-slate-500 hover:text-slate-200"
               }`}
             >
               {p.label}
@@ -74,6 +101,13 @@ export function VoiceSelector({ compact = false }: { compact?: boolean }) {
           ))}
         </div>
       </div>
+
+      {failure && (
+        <p role="status" className="flex items-start gap-1.5 text-[11px] leading-snug text-amber-300">
+          <AlertTriangle className="w-3 h-3 mt-0.5 shrink-0" />
+          {failure.message}
+        </p>
+      )}
 
       {elevenMissing && (
         <p className="flex items-center gap-1.5 text-[11px] text-amber-300">
