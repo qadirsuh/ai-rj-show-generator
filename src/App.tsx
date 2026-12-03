@@ -5,6 +5,7 @@ import { VisualTimeline } from "./components/VisualTimeline";
 import { SegmentCard } from "./components/SegmentCard";
 import { ShowBlockRundown, RundownSegment, GenerateRequestPayload, MusicTrack, CommercialAd, AgentTraceStep, AgentStreamEvent } from "./types";
 import { AgentTracePanel } from "./components/AgentTracePanel";
+import { AgentFlowModal } from "./components/AgentFlowModal";
 import type { FlowEvent, VoiceStatus } from "./components/AgentFlowGraph";
 import type { SavedShowSummary } from "../agent/store";
 import { 
@@ -22,6 +23,7 @@ import {
   setTtsSettings
 } from "./components/AudioEngine";
 import { hostForVoice, RJ_VOICES, UPLIFT_HOST } from "./data/rjVoices";
+import { Starfield } from "./components/Starfield";
 import { Layers, Info, AlertCircle, Sparkles, X, RefreshCw } from "lucide-react";
 
 export function App() {
@@ -103,6 +105,8 @@ export function App() {
   const [flowEvents, setFlowEvents] = useState<FlowEvent[]>([]);
   const [runKey, setRunKey] = useState<number>(0);
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>("idle");
+  // The live agent map also opens as a popup for each run (it stays on the page too).
+  const [flowModalOpen, setFlowModalOpen] = useState<boolean>(false);
 
   // Synthesize every RJ voice clip of a new show in the background so playback starts without waiting.
   const prefetchShowVoices = (show: ShowBlockRundown) => {
@@ -147,6 +151,7 @@ export function App() {
     setFlowEvents([]);
     setRunKey(k => k + 1);
     setVoiceStatus("idle");
+    setFlowModalOpen(true);
     setIsLoading(true);
     setError(null);
     setIsNextUpliftConverted(false);
@@ -587,7 +592,8 @@ export function App() {
     rundown?.host && !isLoading && (rundown.host.name !== selectedHost.name || rundown.host.gender !== selectedHost.gender);
 
   return (
-    <div id="ai-radio-jockey-app" className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-cyan-500/30 selection:text-white">
+    <div id="ai-radio-jockey-app" className="app-sky relative isolate min-h-screen text-slate-100 flex flex-col font-sans selection:bg-cyan-500/30 selection:text-white">
+      <Starfield />
       <Header
         onAir={onAir}
         setOnAir={setOnAir}
@@ -640,6 +646,20 @@ export function App() {
           startedAt={agentStartedAt}
           fallbackReason={agentFallbackReason}
           stopped={agentStopped}
+          flowEvents={flowEvents}
+          runKey={runKey}
+          voiceStatus={voiceStatus}
+        />
+
+        <AgentFlowModal
+          open={flowModalOpen}
+          onClose={() => setFlowModalOpen(false)}
+          onStop={handleStopGeneration}
+          isRunning={isLoading}
+          toolCalls={agentSteps.length}
+          startedAt={agentStartedAt}
+          stopped={agentStopped}
+          fallbackReason={agentFallbackReason}
           flowEvents={flowEvents}
           runKey={runKey}
           voiceStatus={voiceStatus}
@@ -743,7 +763,7 @@ export function App() {
         )}
       </main>
 
-      <footer className={`border-t border-slate-900 px-4 py-6 text-center text-xs text-slate-500 ${rundown ? "mb-20" : ""}`}>
+      <footer className={`border-t border-indigo-300/10 px-4 py-6 text-center text-xs text-slate-500 ${rundown ? "mb-20" : ""}`}>
         Awaaz.fm · Urdu RJ Show Agent · Built with Gemini
       </footer>
 

@@ -3,7 +3,7 @@
 // show is voiced and goes on air. Driven by the agent's streamed events (see AgentStreamEvent).
 // Standalone prototype and a reusable-widget prompt live in prototypes/agent-flow/.
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { AgentStreamEvent } from "../types";
 
 export type FlowEvent = Exclude<AgentStreamEvent, { type: "done" }> | { type: "done"; fallback?: boolean } | { type: "stopped" };
@@ -88,6 +88,10 @@ export function AgentFlowGraph({ runKey, events, voiceStatus }: AgentFlowGraphPr
   const [turn, setTurn] = useState<number | null>(null);
   const [voiceReached, setVoiceReached] = useState(false);
   const [halted, setHalted] = useState<"" | "stopped" | "fallback">("");
+  // Unique SVG ids: the map can be on the page and in the popup at the same time.
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const glowId = `af-glow-${uid}`;
+  const fadeId = `af-main-fade-${uid}`;
 
   const railRefs = useRef<Record<string, SVGPathElement | null>>({});
   const photonLayer = useRef<SVGGElement | null>(null);
@@ -128,7 +132,7 @@ export function AgentFlowGraph({ runKey, events, voiceStatus }: AgentFlowGraphPr
     const dot = document.createElementNS(NS, "circle");
     dot.setAttribute("r", "3.4");
     dot.setAttribute("fill", color);
-    dot.setAttribute("filter", "url(#af-glow)");
+    dot.setAttribute("filter", `url(#${glowId})`);
     layer.append(trail, dot);
     const TRAIL = 70;
     const ease = (t: number) => 1 - Math.pow(1 - t, 3) * (1 - 0.15 * t);
@@ -299,14 +303,14 @@ export function AgentFlowGraph({ runKey, events, voiceStatus }: AgentFlowGraphPr
       </div>
       <svg viewBox="0 0 1200 520" className="af-svg" role="img" aria-label="Live map of the agent: tools in parallel, rules check, voice, on air">
         <defs>
-          <filter id="af-glow" x="-200%" y="-200%" width="500%" height="500%">
+          <filter id={glowId} x="-200%" y="-200%" width="500%" height="500%">
             <feGaussianBlur stdDeviation="4" result="b" />
             <feMerge>
               <feMergeNode in="b" />
               <feMergeNode in="SourceGraphic" />
             </feMerge>
           </filter>
-          <linearGradient id="af-main-fade" x1="0" y1="0" x2="1" y2="0">
+          <linearGradient id={fadeId} x1="0" y1="0" x2="1" y2="0">
             <stop offset="0" stopColor="#c4ccff" stopOpacity="0.05" />
             <stop offset=".15" stopColor="#c4ccff" stopOpacity="0.35" />
             <stop offset=".85" stopColor="#c4ccff" stopOpacity="0.35" />
@@ -321,7 +325,7 @@ export function AgentFlowGraph({ runKey, events, voiceStatus }: AgentFlowGraphPr
               ref={el => void (railRefs.current[id] = el)}
               d={d}
               className={`af-rail ${lit.has(id) ? "af-lit" : ""}`}
-              stroke={MAIN_PATHS.has(id) && !lit.has(id) ? "url(#af-main-fade)" : undefined}
+              stroke={MAIN_PATHS.has(id) && !lit.has(id) ? `url(#${fadeId})` : undefined}
             />
           ))}
         </g>

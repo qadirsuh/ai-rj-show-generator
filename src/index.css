@@ -2,11 +2,43 @@
 
 @layer base {
   body {
-    background-color: #0a0c10;
+    background-color: #070914;
     color: #e2e8f0;
     font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
+}
+
+/* Night-sky background (same as /agent-flow): indigo gradient, two soft nebula glows, twinkling stars */
+.app-sky {
+  background:
+    radial-gradient(60% 50% at 28% 42%, rgba(98, 84, 178, 0.28), transparent 70%),
+    radial-gradient(45% 40% at 78% 18%, rgba(70, 90, 180, 0.22), transparent 70%),
+    linear-gradient(180deg, #12163a, #070914 85%);
+  background-color: #070914;
+  background-attachment: fixed;
+}
+.app-stars {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1; /* behind all page content; the app root is "isolate", so this stays above its background */
+  overflow: hidden;
+}
+.app-star {
+  position: absolute;
+  border-radius: 50%;
+  background: #cdd6ff;
+  opacity: var(--o);
+  animation: app-twinkle var(--d) ease-in-out infinite;
+  animation-delay: var(--delay);
+}
+@keyframes app-twinkle {
+  0%, 100% { opacity: var(--o); }
+  50% { opacity: calc(var(--o) * 0.25); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-star { animation: none; }
 }
 
 /* Urdu scripts in proper Nastaliq; it needs generous line height */
@@ -67,7 +99,7 @@
 .af-node.af-error .af-ring { stroke: var(--af-amber); animation: af-ping .9s ease-out 2; }
 .af-node.af-ok .af-dot { fill: var(--af-green); stroke: #b8ffe0; }
 .af-node.af-core .af-dot { fill: #2a1d22; stroke: rgba(255, 170, 120, 0.6); }
-.af-node.af-core.af-live .af-dot { fill: var(--af-core); stroke: #ffd2b8; filter: url(#af-glow); }
+.af-node.af-core.af-live .af-dot { fill: var(--af-core); stroke: #ffd2b8; filter: drop-shadow(0 0 6px var(--af-core)); }
 .af-node.af-core.af-live .af-ring { stroke: var(--af-core); animation: af-ping 1.6s ease-out infinite; }
 @keyframes af-ping { 0% { transform: scale(1); opacity: .9; } 100% { transform: scale(3.2); opacity: 0; } }
 .af-label { font: 600 14px Inter, system-ui, sans-serif; fill: #e8eaf6; }

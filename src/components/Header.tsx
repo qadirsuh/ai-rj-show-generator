@@ -27,7 +27,7 @@ export const Header: React.FC<HeaderProps> = ({ onAir, setOnAir, stationName, fr
   }, []);
 
   return (
-    <header id="studio-header" className="sm:sticky sm:top-0 z-40 bg-[#0f1117]/95 backdrop-blur border-b border-slate-800 px-4 lg:px-8 py-3">
+    <header id="studio-header" className="sm:sticky sm:top-0 z-40 bg-[#0b0e26]/70 backdrop-blur-md border-b border-indigo-300/10 px-4 lg:px-8 py-3">
       <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3">
         {/* Product identity */}
         <div className="flex items-center gap-3 min-w-0">
